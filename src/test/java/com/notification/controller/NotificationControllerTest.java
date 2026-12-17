@@ -230,6 +230,21 @@ class NotificationControllerTest {
                 .andExpect(jsonPath("$.errors.size").exists());
     }
 
+    @Test
+    void unexpectedServerErrorUsesSafeProblemDetailsWithoutInternalMessage() throws Exception {
+        when(notificationService.getNotification(500L))
+                .thenThrow(new IllegalStateException("database-password=do-not-expose"));
+
+        mockMvc.perform(get("/notifications/500"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.detail").value("An unexpected error occurred."))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("database-password"))));
+    }
+
     private NotificationResponse response(Long id, NotificationStatus status) {
         NotificationResponse response = new NotificationResponse();
         response.setId(id);
