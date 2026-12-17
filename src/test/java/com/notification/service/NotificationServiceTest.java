@@ -15,7 +15,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -34,15 +33,13 @@ class NotificationServiceTest {
     private NotificationRepository repository;
 
     private NotificationService service;
-
     private Notification notification;
 
     @BeforeEach
     void setUp() {
         service = new NotificationService(repository, Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC));
-        notification = new Notification("user@example.com", "Hello", null, null);
+        notification = new Notification("user@example.com", "Hello", FIXED_INSTANT, FIXED_INSTANT);
         notification.setId(42L);
-        notification.setStatus(NotificationStatus.PENDING);
     }
 
     @Test
@@ -57,11 +54,12 @@ class NotificationServiceTest {
 
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
         verify(repository).save(captor.capture());
-        assertThat(captor.getValue().getCreatedAt())
-                .isEqualTo(LocalDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC));
-        assertThat(captor.getValue().getUpdatedAt()).isEqualTo(captor.getValue().getCreatedAt());
+        assertThat(captor.getValue().getCreatedAt()).isEqualTo(FIXED_INSTANT);
+        assertThat(captor.getValue().getUpdatedAt()).isEqualTo(FIXED_INSTANT);
+        assertThat(captor.getValue().getChannel().name()).isEqualTo("EMAIL");
         assertThat(response.getId()).isEqualTo(42L);
         assertThat(response.getStatus()).isEqualTo(NotificationStatus.PENDING);
+        assertThat(response.getCreatedAt()).isEqualTo(FIXED_INSTANT);
     }
 
     @Test
