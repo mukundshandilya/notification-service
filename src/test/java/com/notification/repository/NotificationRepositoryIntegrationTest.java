@@ -182,7 +182,7 @@ class NotificationRepositoryIntegrationTest {
                         PageRequest.of(0, 10, Sort.by(
                                 Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
 
-        assertThat(pending)
+        assertThat(pending.getContent())
                 .extracting(Notification::getRecipient)
                 .contains("pending@example.com");
     }
