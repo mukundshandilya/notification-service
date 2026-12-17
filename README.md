@@ -19,7 +19,7 @@ A Java 21 and Spring Boot backend foundation for creating and tracking notificat
 - Automated test foundation: JUnit 5, Mockito, AssertJ, Spring Boot Test/MockMvc and PostgreSQL Testcontainers.
 - GitHub Actions Maven verification workflow.
 
-The current implementation persists notification records; it does **not** yet send email/SMS messages through a provider or publish/consume SQS messages.
+The default provider is a persistent fake used for integration testing. SQS publishing and worker consumption are opt-in; no real email/SMS provider or production queue is configured.
 
 ## Technology stack
 
@@ -34,6 +34,9 @@ The current implementation persists notification records; it does **not** yet se
 | Build | Maven |
 | Unit and web tests | JUnit 5, Mockito, AssertJ, MockMvc |
 | Database integration tests | Testcontainers PostgreSQL |
+| Messaging | AWS SDK for Java 2.x SQS |
+| Messaging integration tests | Testcontainers LocalStack |
+| Provider test adapter | Persistent fake provider with PostgreSQL idempotency |
 | CI | GitHub Actions |
 
 ## Architecture (current)
@@ -54,7 +57,33 @@ Spring Data JPA
 PostgreSQL
 ```
 
-The target architecture adds a transactional outbox, AWS SQS, an idempotent worker, provider adapters, retry/DLQ handling, tenant controls and operational telemetry. Those components will be introduced and documented as they become implemented and tested. See the [engineering roadmap](docs/ENGINEERING_ROADMAP.md).
+The current optional asynchronous path is:
+
+```text
+REST API
+  |
+  | one PostgreSQL transaction
+  +--> notification
+  +--> idempotency record (when key supplied)
+  +--> outbox event
+           |
+           v
+     SQS publisher
+           |
+           v
+       AWS SQS
+           |
+           v
+     bounded worker
+           |
+           v
+  notification claim + provider adapter
+           |
+           v
+  provider outcome / notification state
+```
+
+The fake provider is enabled by default for tests. Real email/SMS provider integration, DLQ redrive, authentication/tenancy and production deployment remain later roadmap work. See the [engineering roadmap](docs/ENGINEERING_ROADMAP.md).
 
 ## API
 
@@ -87,7 +116,7 @@ The API returns the persisted notification representation. The notification and 
 ## Prerequisites
 
 - JDK 21
-- Docker (required for PostgreSQL Testcontainers integration tests)
+- Docker (required for PostgreSQL and LocalStack Testcontainers integration tests)
 - PostgreSQL for running the application locally
 - Maven Wrapper included in the repository
 
@@ -106,6 +135,12 @@ The application reads the following settings:
 | `DB_URL` | No | `jdbc:postgresql://localhost:5432/mydb` |
 | `DB_USERNAME` | No | `dev` |
 | `DB_PASSWORD` | Yes | No default |
+| `AWS_REGION` | No | `us-east-1` |
+| `SQS_QUEUE_URL` | Required only when publisher or worker is enabled | Empty |
+| `OUTBOX_PUBLISHER_ENABLED` | No | `false` |
+| `NOTIFICATION_WORKER_ENABLED` | No | `false` |
+| `NOTIFICATION_WORKER_CONCURRENCY` | No | `4` |
+| `NOTIFICATION_PROVIDER_TYPE` | No | `fake` |
 
 PowerShell:
 
@@ -148,6 +183,7 @@ The test foundation includes:
 - **Unit tests:** JUnit 5, Mockito and AssertJ for isolated business logic.
 - **Web/API tests:** Spring Boot Test and MockMvc for HTTP behavior and validation.
 - **Persistence integration tests:** PostgreSQL Testcontainers for database-backed behavior.
+- **Messaging integration tests:** LocalStack SQS for publish, receive, acknowledgement and recovery paths.
 - **CI:** GitHub Actions runs Maven verification on relevant branch and pull-request changes.
 
 Docker must be available for tests that start PostgreSQL through Testcontainers. A successful local test run should be followed by checking the CI result for the exact commit under review.
@@ -163,7 +199,7 @@ Docker must be available for tests that start PostgreSQL through Testcontainers.
 - Flyway owns schema evolution; Hibernate runs with `ddl-auto=validate`.
 - Notification timestamps use UTC `Instant` values stored as PostgreSQL `timestamptz`.
 - Lifecycle state changes go through the entity transition guard; terminal states cannot be reopened.
-- Treat queue delivery as at-least-once when asynchronous processing is introduced; consumers must tolerate duplicates.
+- Treat queue and external-provider delivery as at-least-once; workers use database claims and provider idempotency where supported.
 - Do not claim exactly-once delivery to an external provider.
 
 ## Roadmap
@@ -175,7 +211,7 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 3. Durable notification lifecycle and database migrations.
 4. Database-backed idempotent API creation.
 5. Transactional outbox and SQS publishing.
-6. Idempotent worker and provider abstraction.
+6. Idempotent worker and provider abstraction (fake provider delivered; real provider pending).
 7. Retry policy, redrive and DLQ recovery.
 8. Pagination, authentication, tenancy and usage controls.
 9. Metrics, tracing, health checks and runbooks.
