@@ -54,7 +54,16 @@ public class DeadLetterReplayService {
 
         UUID auditId = repository.createReplayAudit(
                 deadLetterId, operatorId, ticketReference, targetQueueUrl, clock.instant());
+        boolean notificationReset = false;
         try {
+            if (claimed.notificationId() != null) {
+                notificationReset = notificationRepository.resetDeadLetteredForReplay(
+                        claimed.notificationId(), clock.instant());
+                if (!notificationReset) {
+                    throw new IllegalStateException(
+                            "Notification is not dead-lettered; refusing to replay a terminal or active delivery");
+                }
+            }
             String replayPayload = prepareReplayPayload(claimed.rawPayload());
             sqsClient.sendMessage(SendMessageRequest.builder()
                     .queueUrl(targetQueueUrl)
@@ -80,17 +89,9 @@ public class DeadLetterReplayService {
     private String prepareReplayPayload(String rawPayload) {
         try {
             JsonNode body = objectMapper.readTree(rawPayload);
-            if (!body.hasNonNull("notificationId")) {
-                return rawPayload;
-            }
-
-            Long notificationId = body.get("notificationId").asLong();
-            if (!notificationRepository.resetDeadLetteredForReplay(notificationId, clock.instant())) {
-                throw new IllegalStateException(
-                        "Notification is not dead-lettered or pending; refusing to replay a terminal delivery");
-            }
-
-            if ("notification.dead_lettered".equals(body.path("eventType").asText())) {
+            if ("notification.dead_lettered".equals(body.path("eventType").asText())
+                    && body.hasNonNull("notificationId")) {
+                Long notificationId = body.get("notificationId").asLong();
                 DeadLetterEvent deadLetterEvent = objectMapper.treeToValue(body, DeadLetterEvent.class);
                 NotificationCreatedEvent retryEvent = new NotificationCreatedEvent(
                         UUID.randomUUID(),
