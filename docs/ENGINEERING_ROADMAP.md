@@ -27,7 +27,7 @@ This roadmap distinguishes the current implementation from the target design. A 
 - Basic DTO/mapper/service/repository separation exists.
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
-- Current master is a synchronous persistence/API foundation. It does not currently demonstrate a working SQS producer/consumer, email provider delivery, transactional outbox, durable idempotency or retry/DLQ flow.
+- Current `master` includes durable lifecycle persistence, PostgreSQL-backed idempotency, and the transactional outbox/SQS publisher. The SQS publisher is configuration-gated and requires a queue URL; this is not evidence of a deployed AWS environment. A production SQS consumer, real email provider delivery, retry/DLQ recovery, tenant authentication, pagination, full observability and deployment remain planned or in progress.
 - The original placeholder AppTest has been replaced by a JUnit 5 test foundation with service unit tests, MockMvc tests, PostgreSQL Testcontainers tests and Java 21 Maven CI. PR #16 was merged into `master` on 2026-12-17 as commit `86a7767`; the master Java CI run passed.
 - PR #18 (`feat/security-config-logging-master`) merged into `master` as `1dc650c` after Java 21 Maven verification passed on the final PR head. It provides environment-backed database configuration, safer logging, correlation ID validation, MDC cleanup, and an injectable UTC clock with deterministic tests. The previously committed credential was confirmed by the user to have been used only for local development; no shared-environment rotation was required. PR #17 remains closed as superseded.
 
@@ -155,7 +155,7 @@ For each major feature, capture:
 The objective is not to maximize tool count or microservice count. It is to demonstrate correctness, reliability and engineering judgment.
 
 
-## Active delivery status (2026-12-17)
+## Active delivery status (2026-12-17, refreshed after master inspection)
 
 | Work item | Branch / PR | Current state | Exit criteria |
 |---|---|---|---|
@@ -164,8 +164,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
 | Database-backed idempotency (#7) | PR #20 | **Merged** into `master` as `b26722e`; exact PR head passed Java 21 Maven CI and PostgreSQL replay/mismatch/concurrency/expiry tests | Complete |
 | Transactional outbox and SQS publisher (#8) | PR #21 | **Merged** into `master` as `9801678`; exact PR head passed Java 21 Maven CI, PostgreSQL atomicity/lease tests and LocalStack SQS send/recovery tests | Complete |
-| Idempotent SQS consumer and provider adapter (#9) | `feat/idempotent-sqs-consumer` | Implementation in progress; V5 delivery leases, persistent fake-provider idempotency, bounded worker and end-to-end tests are being added; CI pending | Do not merge until API-to-SQS-to-worker-to-provider flow, ack rules, concurrency and shutdown pass |
-| Transactional outbox and SQS publisher (#8) | `feat/transactional-outbox-sqs` | Implementation in progress; V4 outbox schema, atomic enqueue, lease-based publisher, AWS SDK SQS and LocalStack tests are being added; CI pending | Do not merge until atomicity, SQS send, failure recovery and lease reclaim pass |
-| Database-backed idempotency (#7) | `feat/database-idempotency` | Implementation in progress; V3 schema and API contract drafted, Java/PostgreSQL validation pending | Do not merge until replay, mismatch, concurrency and expiry behavior pass integration tests |
+| Idempotent SQS consumer and provider adapter (#9) | PR #22 | Implementation in progress; V5 delivery leases, persistent fake-provider idempotency, bounded worker and end-to-end tests are being added; CI pending | Do not merge until API-to-SQS-to-worker-to-provider flow, ack rules, concurrency and shutdown pass |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
