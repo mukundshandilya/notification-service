@@ -105,6 +105,9 @@ public class DeadLetterReplayService {
         }
 
         if ("notification.dead_lettered".equals(body.path("eventType").asText())) {
+            if (notificationId == null) {
+                throw new IllegalStateException("Exhausted notification event is missing notificationId");
+            }
             try {
                 DeadLetterEvent deadLetterEvent = objectMapper.treeToValue(body, DeadLetterEvent.class);
                 NotificationCreatedEvent retryEvent = new NotificationCreatedEvent(
