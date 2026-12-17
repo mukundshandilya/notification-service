@@ -3,6 +3,7 @@ package com.notification.controller;
 import com.notification.dto.NotificationResponse;
 import com.notification.exception.GlobalExceptionHandler;
 import com.notification.exception.IdempotencyConflictException;
+import com.notification.exception.InvalidIdempotencyKeyException;
 import com.notification.exception.NotificationNotFoundException;
 import com.notification.model.NotificationStatus;
 import com.notification.service.NotificationCreationResult;
@@ -99,6 +100,22 @@ class NotificationControllerTest {
                         "Idempotency key was already used with a different request payload"));
     }
 
+    @Test
+    void invalidIdempotencyKeyReturnsBadRequest() throws Exception {
+        when(notificationService.createNotification(any(), eq("bad key")))
+                .thenThrow(new InvalidIdempotencyKeyException(
+                        "Idempotency-Key must contain 1 to 255 visible ASCII characters"));
+
+        mockMvc.perform(post("/notifications")
+                        .header("Idempotency-Key", "bad key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"recipient":"user@example.com","message":"Hello"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(
+                        "Idempotency-Key must contain 1 to 255 visible ASCII characters"));
+    }
     @Test
     void createNotificationRejectsBlankRecipient() throws Exception {
         mockMvc.perform(post("/notifications")
