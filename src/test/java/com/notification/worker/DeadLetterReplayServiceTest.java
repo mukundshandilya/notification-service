@@ -1,9 +1,11 @@
 package com.notification.worker;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -32,18 +34,16 @@ class DeadLetterReplayServiceTest {
     private DeadLetterRepository repository;
 
     @Mock
-    private NotificationDeliveryRepository notificationRepository;
-
-    @Mock
     private SqsClient sqsClient;
 
+    private ObjectMapper objectMapper;
     private DeadLetterReplayService service;
 
     @BeforeEach
     void setUp() {
+        objectMapper = new ObjectMapper().findAndRegisterModules();
         service = new DeadLetterReplayService(
-                repository, notificationRepository, sqsClient, new ObjectMapper(),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                repository, sqsClient, objectMapper, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -51,37 +51,61 @@ class DeadLetterReplayServiceTest {
         assertThatThrownBy(() -> service.replay(RECORD_ID, " ", "INC-123", "https://sqs/queue"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("operatorId");
-        verifyNoInteractions(repository, notificationRepository, sqsClient);
+        verifyNoInteractions(repository, sqsClient);
     }
 
     @Test
-    void resetsNotificationBeforeReplayingOriginalPayload() {
+    void recordsAuditAndReplaysOriginalValidEvent() {
         String payload = "{\"eventType\":\"notification.created\",\"notificationId\":42}";
         when(repository.claimForReplay(eq(RECORD_ID), eq(NOW), any()))
                 .thenReturn(new DeadLetterReplayRecord(RECORD_ID, 42L, payload, LOCK_TOKEN));
         when(repository.createReplayAudit(
                 RECORD_ID, "operator-1", "INC-123", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
-        when(notificationRepository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
+        when(repository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
         when(repository.completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW)).thenReturn(true);
 
         service.replay(RECORD_ID, "operator-1", "INC-123", "https://sqs/queue");
 
-        var order = inOrder(notificationRepository, sqsClient, repository);
-        order.verify(notificationRepository).resetDeadLetteredForReplay(42L, NOW);
-        order.verify(sqsClient).sendMessage(any(SendMessageRequest.class));
-        order.verify(repository).completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW);
-        verify(sqsClient).sendMessage(argThat(request ->
-                request.queueUrl().equals("https://sqs/queue")
-                        && request.messageBody().equals(payload)));
+        ArgumentCaptor<SendMessageRequest> requestCaptor = ArgumentCaptor.forClass(SendMessageRequest.class);
+        verify(sqsClient).sendMessage(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().queueUrl()).isEqualTo("https://sqs/queue");
+        assertThat(requestCaptor.getValue().messageBody()).isEqualTo(payload);
+        verify(repository).resetDeadLetteredForReplay(42L, NOW);
+        verify(repository).completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW);
     }
 
     @Test
-    void failedSendRestoresDeadLetteredStateAndMarksAuditFailed() {
+    void exhaustedDeliveryIsConvertedToFreshRetryEvent() throws Exception {
+        String payload = """
+                {"eventId":"%s","eventType":"notification.dead_lettered","schemaVersion":1,
+                 "notificationId":42,"correlationId":"corr-42","traceparent":null,
+                 "failureCode":"RETRY_EXHAUSTED","failureDetail":"provider retries exhausted",
+                 "occurredAt":"2026-12-17T10:00:00Z"}
+                """.formatted(UUID.randomUUID());
+        when(repository.claimForReplay(eq(RECORD_ID), eq(NOW), any()))
+                .thenReturn(new DeadLetterReplayRecord(RECORD_ID, 42L, payload, LOCK_TOKEN));
+        when(repository.createReplayAudit(
+                RECORD_ID, "operator-1", "INC-124", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
+        when(repository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
+        when(repository.completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW)).thenReturn(true);
+
+        service.replay(RECORD_ID, "operator-1", "INC-124", "https://sqs/queue");
+
+        ArgumentCaptor<SendMessageRequest> requestCaptor = ArgumentCaptor.forClass(SendMessageRequest.class);
+        verify(sqsClient).sendMessage(requestCaptor.capture());
+        JsonNode replayEvent = objectMapper.readTree(requestCaptor.getValue().messageBody());
+        assertThat(replayEvent.get("eventType").asText()).isEqualTo("notification.retry_scheduled");
+        assertThat(replayEvent.get("notificationId").asLong()).isEqualTo(42L);
+        verify(repository).resetDeadLetteredForReplay(42L, NOW);
+    }
+
+    @Test
+    void failedSendRestoresNotificationAndMarksAuditFailed() {
         when(repository.claimForReplay(eq(RECORD_ID), eq(NOW), any()))
                 .thenReturn(new DeadLetterReplayRecord(RECORD_ID, 42L, "{}", LOCK_TOKEN));
         when(repository.createReplayAudit(
                 RECORD_ID, "operator-1", "INC-123", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
-        when(notificationRepository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
+        when(repository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
         when(sqsClient.sendMessage(any(SendMessageRequest.class)))
                 .thenThrow(new IllegalStateException("queue unavailable"));
 
@@ -95,30 +119,12 @@ class DeadLetterReplayServiceTest {
     }
 
     @Test
-    void refusesReplayWhenNotificationIsNoLongerDeadLettered() {
-        when(repository.claimForReplay(eq(RECORD_ID), eq(NOW), any()))
-                .thenReturn(new DeadLetterReplayRecord(RECORD_ID, 42L, "{}", LOCK_TOKEN));
-        when(repository.createReplayAudit(
-                RECORD_ID, "operator-1", "INC-123", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
-        when(notificationRepository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.replay(RECORD_ID, "operator-1", "INC-123", "https://sqs/queue"))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("not dead-lettered");
-
-        verify(sqsClient, never()).sendMessage(any(SendMessageRequest.class));
-        verify(repository).failReplay(
-                RECORD_ID, LOCK_TOKEN, AUDIT_ID, "IllegalStateException", NOW);
-        verify(repository, never()).restoreDeadLetteredAfterReplayFailure(any(), any());
-    }
-
-    @Test
     void preventsConcurrentReplayOfSameRecord() {
         when(repository.claimForReplay(eq(RECORD_ID), eq(NOW), any())).thenReturn(null);
 
         assertThatThrownBy(() -> service.replay(RECORD_ID, "operator-1", "INC-123", "https://sqs/queue"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not open");
-        verifyNoInteractions(sqsClient, notificationRepository);
+        verifyNoInteractions(sqsClient);
     }
 }
