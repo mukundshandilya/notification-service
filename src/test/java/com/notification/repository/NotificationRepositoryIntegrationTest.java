@@ -16,6 +16,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -127,7 +128,7 @@ class NotificationRepositoryIntegrationTest {
                 INSERT INTO notification
                     (recipient, message, status, channel, attempt_count, created_at, updated_at)
                 VALUES (?, ?, 'UNKNOWN', 'EMAIL', 0, ?, ?)
-                """, "invalid@example.com", "invalid status", now, now))
+                """, "invalid@example.com", "invalid status", Timestamp.from(now), Timestamp.from(now)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -138,7 +139,7 @@ class NotificationRepositoryIntegrationTest {
                 INSERT INTO notification
                     (recipient, message, status, channel, attempt_count, created_at, updated_at)
                 VALUES (?, ?, 'PENDING', 'EMAIL', -1, ?, ?)
-                """, "invalid@example.com", "negative attempts", now, now))
+                """, "invalid@example.com", "negative attempts", Timestamp.from(now), Timestamp.from(now)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 }
