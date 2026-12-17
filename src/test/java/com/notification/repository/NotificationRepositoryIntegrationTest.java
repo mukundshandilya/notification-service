@@ -221,6 +221,17 @@ class NotificationRepositoryIntegrationTest {
     }
 
     @Test
+    void createsCompositeIndexForStatusPagination() {
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM pg_indexes
+                WHERE schemaname = current_schema()
+                  AND tablename = 'notification'
+                  AND indexname = 'idx_notification_status_created_id'
+                """, Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void baselinesAndUpgradesExistingLegacySchemaWithoutLosingRows() throws Exception {
         String schema = "legacy_upgrade_test";
         try (Connection connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
