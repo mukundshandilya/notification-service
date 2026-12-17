@@ -26,3 +26,65 @@ jobs:
 
       - name: Verify
         run: mvn --batch-mode --no-transfer-progress verify
+
+      - name: Publish test results to job summary
+        if: always()
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report_dirs = {"surefire-reports", "failsafe-reports"}
+          report_files = [
+              path for path in Path("target").rglob("*.xml")
+              if path.parent.name in report_dirs
+          ]
+
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          parsed = 0
+
+          for report in report_files:
+              try:
+                  root = ET.parse(report).getroot()
+              except (ET.ParseError, OSError):
+                  continue
+
+              # Maven normally emits one <testsuite> document per test class.
+              # Ignore aggregate <testsuites> documents to avoid double counting.
+              if root.tag != "testsuite":
+                  continue
+
+              parsed += 1
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+
+          passed = max(0, totals["tests"] - totals["failures"] - totals["errors"] - totals["skipped"])
+          problems = totals["failures"] + totals["errors"]
+          if parsed == 0:
+              status = "⚪ No test reports found"
+          elif problems:
+              status = "🔴 Tests failed"
+          else:
+              status = "🟢 Tests passed"
+
+          summary = [
+              "## Automated test results",
+              "",
+              f"**Status:** {status}",
+              "",
+              "| Metric | Count |",
+              "|---|---:|",
+              f"| Test suites | {parsed} |",
+              f"| Total | {totals['tests']} |",
+              f"| Passed | {passed} |",
+              f"| Failed | {totals['failures']} |",
+              f"| Errors | {totals['errors']} |",
+              f"| Skipped | {totals['skipped']} |",
+              "",
+              "_Source: Maven Surefire/Failsafe XML reports. The Maven Verify step remains the CI pass/fail gate._",
+          ]
+
+          with open(Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]), "a", encoding="utf-8") as output:
+              output.write("\\n".join(summary) + "\\n")
+          PY
