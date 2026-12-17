@@ -20,6 +20,9 @@ public class Notification {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "tenant_id", nullable = false, updatable = false)
+    private UUID tenantId;
+
     @Column(nullable = false, length = 320)
     private String recipient;
 
@@ -64,7 +67,8 @@ public class Notification {
     }
 
     public Notification(String recipient, String message, Instant createdAt, Instant updatedAt) {
-        this(recipient, message, NotificationChannel.EMAIL, createdAt, updatedAt);
+        this(recipient, message, NotificationChannel.EMAIL,
+                UUID.fromString("00000000-0000-0000-0000-000000000001"), createdAt, updatedAt);
     }
 
     public Notification(
@@ -73,6 +77,18 @@ public class Notification {
             NotificationChannel channel,
             Instant createdAt,
             Instant updatedAt) {
+        this(recipient, message, channel,
+                UUID.fromString("00000000-0000-0000-0000-000000000001"), createdAt, updatedAt);
+    }
+
+    public Notification(
+            String recipient,
+            String message,
+            NotificationChannel channel,
+            UUID tenantId,
+            Instant createdAt,
+            Instant updatedAt) {
+        this.tenantId = tenantId;
         this.recipient = recipient;
         this.message = message;
         this.channel = channel == null ? NotificationChannel.EMAIL : channel;
@@ -97,6 +113,7 @@ public class Notification {
     }
 
     public Long getId() { return id; }
+    public UUID getTenantId() { return tenantId; }
     public void setId(Long id) { this.id = id; }
     public String getRecipient() { return recipient; }
     public void setRecipient(String recipient) { this.recipient = recipient; }
