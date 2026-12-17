@@ -1,5 +1,6 @@
 package com.notification.worker;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,7 @@ public class RetryPolicy {
     private final boolean jitterEnabled;
     private final DoubleSupplier random;
 
+    @Autowired
     public RetryPolicy(
             @Value("${notification.retry.max-attempts:3}") int maxAttempts,
             @Value("${notification.retry.base-delay-ms:1000}") long baseDelayMillis,
