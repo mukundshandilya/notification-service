@@ -165,7 +165,7 @@ public class DeadLetterRepository {
                     last_error_detail = NULL,
                     delivery_lease_until = NULL,
                     delivery_lock_token = NULL
-                WHERE id = ? AND status = 'DEAD_LETTERED'
+                WHERE id = ? AND status IN ('DEAD_LETTERED', 'PENDING')
                 """, Timestamp.from(updatedAt), notificationId);
         return updated == 1;
     }
