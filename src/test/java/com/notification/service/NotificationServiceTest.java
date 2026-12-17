@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
@@ -32,19 +33,26 @@ class NotificationServiceTest {
     @Mock
     private NotificationRepository repository;
 
+    @Mock
+    private JdbcTemplate jdbcTemplate;
+
+    @Mock
+    private NotificationRequestHasher requestHasher;
+
     private NotificationService service;
     private Notification notification;
 
     @BeforeEach
     void setUp() {
-        service = new NotificationService(repository, Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC));
+        service = new NotificationService(repository, jdbcTemplate,
+                Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC), requestHasher);
         notification = new Notification("user@example.com", "Hello", FIXED_INSTANT, FIXED_INSTANT);
         notification.setId(42L);
     }
 
     @Test
     void createNotificationPersistsAndReturnsPendingNotificationWithUtcTimestamps() {
-        when(repository.save(any(Notification.class))).thenReturn(notification);
+        when(repository.saveAndFlush(any(Notification.class))).thenReturn(notification);
 
         NotificationRequest request = new NotificationRequest();
         request.setRecipient("user@example.com");
