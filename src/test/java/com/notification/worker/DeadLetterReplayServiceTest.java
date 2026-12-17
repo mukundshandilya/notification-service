@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
@@ -15,6 +16,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,9 +59,10 @@ class DeadLetterReplayServiceTest {
 
         service.replay(RECORD_ID, "operator-1", "INC-123", "https://sqs/queue");
 
-        verify(sqsClient).sendMessage(argThat((SendMessageRequest request) ->
-                request.queueUrl().equals("https://sqs/queue")
-                        && request.messageBody().contains("notification.created")));
+        ArgumentCaptor<SendMessageRequest> requestCaptor = ArgumentCaptor.forClass(SendMessageRequest.class);
+        verify(sqsClient).sendMessage(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().queueUrl()).isEqualTo("https://sqs/queue");
+        assertThat(requestCaptor.getValue().messageBody()).contains("notification.created");
         verify(repository).completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW);
     }
 
