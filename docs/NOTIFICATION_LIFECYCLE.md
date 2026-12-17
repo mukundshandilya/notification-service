@@ -37,7 +37,7 @@ The application entity guards transitions. PostgreSQL constraints independently 
 ## Migration strategy
 
 - `V1` describes the legacy table shape for a new empty database.
-- Existing pre-Flyway installations are baselined at version 1; `V2` upgrades the existing table without recreating it.
+- Existing pre-Flyway installations are baselined at version 0; idempotent `V1` leaves an existing notification table intact (or creates it if absent), then `V2` upgrades it in place.
 - New databases run V1 followed by V2.
 - Hibernate uses `ddl-auto=validate`; it must not mutate schema.
 - Back up an existing database before applying migrations. Validate the baseline assumption against the deployed schema before using this migration path outside local development.
