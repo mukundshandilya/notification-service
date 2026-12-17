@@ -119,8 +119,8 @@ public class NotificationDeliveryRepository {
                 """,
                 Timestamp.from(nextAttemptAt),
                 Timestamp.from(updatedAt),
-                errorCode,
-                safeErrorDetail,
+                truncate(errorCode, 100),
+                truncate(safeErrorDetail, 1000),
                 notificationId,
                 lockToken);
         return updated == 1;
@@ -144,11 +144,18 @@ public class NotificationDeliveryRepository {
                 WHERE id = ? AND status = 'PROCESSING' AND delivery_lock_token = ?
                 """,
                 Timestamp.from(updatedAt),
-                errorCode,
-                safeErrorDetail,
+                truncate(errorCode, 100),
+                truncate(safeErrorDetail, 1000),
                 notificationId,
                 lockToken);
         return updated == 1;
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        return value.substring(0, Math.min(value.length(), maxLength));
     }
 
     private Instant toInstant(Timestamp timestamp) {
