@@ -21,7 +21,6 @@ public class SqsWorkerConfiguration {
         executor.setThreadNamePrefix("notification-worker-");
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);
-        executor.initialize();
         return executor;
     }
 }
