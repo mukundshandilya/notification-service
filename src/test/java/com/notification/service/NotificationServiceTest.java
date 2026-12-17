@@ -112,7 +112,7 @@ class NotificationServiceTest {
     @Test
     void getNotificationByStatusReturnsEmptyPageWhenNoRecordsMatch() {
         when(repository.findByStatus(eq(NotificationStatus.FAILED), any(Pageable.class)))
-                .thenReturn(PageImpl.empty());
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         PageResponse<NotificationResponse> response =
                 service.getNotificationByStatus(NotificationStatus.FAILED, 0, 20);
