@@ -211,7 +211,7 @@ The test foundation includes:
 - **Web/API tests:** Spring Boot Test and MockMvc for HTTP behavior and validation.
 - **Persistence integration tests:** PostgreSQL Testcontainers for database-backed behavior.
 - **Messaging integration tests:** LocalStack SQS for publish, receive, acknowledgement and recovery paths.
-- **CI:** GitHub Actions runs Maven verification on relevant branch and pull-request changes.
+- **CI:** GitHub Actions runs Maven verification on relevant branch and pull-request changes, then publishes total, passed, failed, errored and skipped test counts in the workflow run summary (including when verification fails, if Maven reports were produced).
 
 Docker must be available for tests that start PostgreSQL through Testcontainers. A successful local test run should be followed by checking the CI result for the exact commit under review.
 
