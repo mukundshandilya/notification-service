@@ -3,17 +3,16 @@ package com.notification.outbox;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notification.dto.NotificationRequest;
-import com.notification.exception.NotificationInsertException;
 import com.notification.model.Notification;
 import com.notification.service.NotificationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.slf4j.MDC;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.localstack.LocalStackContainer;
@@ -105,7 +104,12 @@ class OutboxPublisherIntegrationTest {
     @Test
     void publishesOutboxEventToSqsAndMarksItPublished() throws Exception {
         NotificationRequest request = request("outbox-success@example.com");
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        MDC.put("requestId", "outbox-correlation-1");
+        MDC.put("traceparent", traceparent);
         var notification = notificationService.createNotification(request);
+        MDC.remove("requestId");
+        MDC.remove("traceparent");
 
         assertThat(outboxCount(notification.getId())).isEqualTo(1);
 
@@ -124,7 +128,8 @@ class OutboxPublisherIntegrationTest {
         assertThat(event.get("eventType").asText()).isEqualTo("notification.created");
         assertThat(event.get("schemaVersion").asInt()).isEqualTo(1);
         assertThat(event.get("notificationId").asLong()).isEqualTo(notification.getId());
-        assertThat(event.get("correlationId").asText()).isNotBlank();
+        assertThat(event.get("correlationId").asText()).isEqualTo("outbox-correlation-1");
+        assertThat(event.get("traceparent").asText()).isEqualTo(traceparent);
     }
 
     @Test
@@ -151,6 +156,27 @@ class OutboxPublisherIntegrationTest {
                 .queueUrl(queueUrl)
                 .maxNumberOfMessages(1)
                 .waitTimeSeconds(1)).messages()).hasSize(1);
+    }
+
+    @Test
+    void expiredPublisherLeaseCanBeReclaimedAfterProcessCrash() {
+        var notification = notificationService.createNotification(request("outbox-lease@example.com"));
+        Instant firstClaimTime = Instant.now();
+
+        var firstClaim = outboxRepository.claimBatch(1, firstClaimTime, java.time.Duration.ofSeconds(1));
+        assertThat(firstClaim).hasSize(1);
+        assertThat(firstClaim.get(0).eventId()).isNotNull();
+        assertThat(firstClaim.get(0).attemptCount()).isEqualTo(1);
+
+        jdbcTemplate.update("UPDATE outbox_event SET locked_until = ? WHERE event_id = ?",
+                Timestamp.from(Instant.now().minusSeconds(1)), firstClaim.get(0).eventId());
+
+        var reclaimed = outboxRepository.claimBatch(1, Instant.now(), java.time.Duration.ofSeconds(30));
+        assertThat(reclaimed).hasSize(1);
+        assertThat(reclaimed.get(0).eventId()).isEqualTo(firstClaim.get(0).eventId());
+        assertThat(reclaimed.get(0).attemptCount()).isEqualTo(2);
+        assertThat(reclaimed.get(0).lockToken()).isNotEqualTo(firstClaim.get(0).lockToken());
+        assertThat(outboxStatus(notification.getId())).isEqualTo("IN_PROGRESS");
     }
 
     @Test
