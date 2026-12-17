@@ -47,8 +47,12 @@ public class RetryPolicy {
 
     public Duration delayForAttempt(int attemptCount) {
         int shift = Math.min(Math.max(attemptCount - 1, 0), 30);
-        long exponential = Math.min(baseDelayMillis * (1L << shift), maxDelayMillis);
-        double multiplier = jitterEnabled ? 0.5 + random.getAsDouble() : 1.0;
+        long factor = 1L << shift;
+        long exponential = baseDelayMillis > maxDelayMillis / factor
+                ? maxDelayMillis
+                : Math.min(baseDelayMillis * factor, maxDelayMillis);
+        double randomValue = Math.max(0.0, Math.min(0.999999, random.getAsDouble()));
+        double multiplier = jitterEnabled ? 0.5 + randomValue : 1.0;
         long jittered = Math.max(1, Math.round(exponential * multiplier));
         return Duration.ofMillis(Math.min(jittered, maxDelayMillis));
     }
