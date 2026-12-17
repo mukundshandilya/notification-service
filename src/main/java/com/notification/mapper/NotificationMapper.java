@@ -11,21 +11,21 @@ import java.time.LocalDateTime;
 public class NotificationMapper {
 
     public static NotificationResponse toNotificationResponseDTO(Notification notification) {
-        NotificationResponse notificationResponse = new NotificationResponse();
-        notificationResponse.setId(notification.getId());
-        notificationResponse.setMessage(notification.getMessage());
-        notificationResponse.setRecipient(notification.getRecipient());
-        notificationResponse.setStatus(notification.getStatus());
-        notificationResponse.setCreatedAt(notification.getCreatedAt());
-        return notificationResponse;
+        NotificationResponse response = new NotificationResponse();
+        response.setId(notification.getId());
+        response.setMessage(notification.getMessage());
+        response.setRecipient(notification.getRecipient());
+        response.setStatus(notification.getStatus());
+        response.setCreatedAt(notification.getCreatedAt());
+        return response;
     }
 
-    public static Notification toNotificationModel(NotificationRequest notificationRequest) {
-        LocalDateTime now = LocalDateTime.now(Clock.systemUTC());
+    public static Notification toNotificationModel(NotificationRequest request, Clock clock) {
+        LocalDateTime now = LocalDateTime.now(clock);
 
         Notification notification = new Notification();
-        notification.setRecipient(notificationRequest.getRecipient());
-        notification.setMessage(notificationRequest.getMessage());
+        notification.setRecipient(request.getRecipient());
+        notification.setMessage(request.getMessage());
         notification.setCreatedAt(now);
         notification.setUpdatedAt(now);
         notification.setStatus(NotificationStatus.PENDING);
