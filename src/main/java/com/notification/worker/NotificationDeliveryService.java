@@ -118,7 +118,7 @@ public class NotificationDeliveryService {
                     notification.lockToken(),
                     notification.attemptCount(),
                     "RETRY_EXHAUSTED",
-                    "Transient provider failures exhausted the configured retry limit",
+                    "Retry limit reached; last provider failure " + errorCode + ": " + safeDetail,
                     now);
             if (!deadLettered) {
                 throw new IllegalStateException("Notification delivery claim was lost before dead-letter persistence");
