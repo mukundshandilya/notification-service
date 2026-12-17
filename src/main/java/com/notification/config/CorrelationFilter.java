@@ -48,7 +48,7 @@ public class CorrelationFilter implements Filter {
         try {
             chain.doFilter(request, response);
         } catch (IOException | ServletException exception) {
-            log.error("Request processing failed");
+            log.error("Request processing failed", exception);
             throw exception;
         } finally {
             MDC.remove(REQUEST_ID);
