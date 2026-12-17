@@ -88,7 +88,7 @@ class OutboxPublisherIntegrationTest {
     @Autowired
     private NotificationDeliveryService notificationDeliveryService;
 
-    @Autowired
+    @SpyBean
     private FakeNotificationProvider fakeNotificationProvider;
 
     @SpyBean
@@ -96,6 +96,7 @@ class OutboxPublisherIntegrationTest {
 
     private SqsClient sqsClient;
     private String queueUrl;
+    private String deadLetterQueueUrl;
 
     @BeforeEach
     void createQueue() {
@@ -109,6 +110,9 @@ class OutboxPublisherIntegrationTest {
         queueUrl = sqsClient.createQueue(CreateQueueRequest.builder()
                 .queueName("notification-outbox-" + UUID.randomUUID())
                 .build()).queueUrl();
+        deadLetterQueueUrl = sqsClient.createQueue(CreateQueueRequest.builder()
+                .queueName("notification-dlq-" + UUID.randomUUID())
+                .build()).queueUrl();
     }
 
     @AfterEach
@@ -116,6 +120,9 @@ class OutboxPublisherIntegrationTest {
         if (sqsClient != null) {
             if (queueUrl != null) {
                 sqsClient.deleteQueue(request -> request.queueUrl(queueUrl));
+            }
+            if (deadLetterQueueUrl != null) {
+                sqsClient.deleteQueue(request -> request.queueUrl(deadLetterQueueUrl));
             }
             sqsClient.close();
         }
@@ -325,6 +332,53 @@ class OutboxPublisherIntegrationTest {
     }
 
     @Test
+    void exhaustedProviderRetriesPersistTerminalStateAndPublishToDlq() throws Exception {
+        var notification = notificationService.createNotification(request("retry-exhausted@example.com"));
+        UUID expiredLock = UUID.randomUUID();
+        Instant expiredAt = Instant.now().minusSeconds(60);
+        jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'PROCESSING',
+                    attempt_count = 2,
+                    delivery_lock_token = ?,
+                    delivery_lease_until = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                expiredLock,
+                Timestamp.from(expiredAt),
+                Timestamp.from(expiredAt),
+                notification.getId());
+
+        doThrow(new com.notification.provider.TransientProviderException(
+                "PROVIDER_UNAVAILABLE", "Provider remains unavailable"))
+                .when(fakeNotificationProvider).send(any(NotificationDeliveryCommand.class));
+
+        var result = notificationDeliveryService.processNotification(notification.getId());
+        assertThat(result.disposition()).isEqualTo(
+                com.notification.worker.DeliveryDisposition.DEAD_LETTERED);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM notification WHERE id = ?", String.class, notification.getId()))
+                .isEqualTo("DEAD_LETTERED");
+
+        jdbcTemplate.update("""
+                UPDATE outbox_event
+                SET status = 'PUBLISHED', published_at = ?
+                WHERE notification_id = ? AND event_type = 'notification.created'
+                """, Timestamp.from(Instant.now()), notification.getId());
+
+        assertThat(publisher(sqsClient).publishBatch(10)).isEqualTo(1);
+        var deadLetterMessage = sqsClient.receiveMessage(receiveRequest -> receiveRequest
+                .queueUrl(deadLetterQueueUrl)
+                .maxNumberOfMessages(1)
+                .waitTimeSeconds(1)).messages().get(0);
+        JsonNode event = objectMapper.readTree(deadLetterMessage.body());
+        assertThat(event.get("eventType").asText()).isEqualTo("notification.dead_lettered");
+        assertThat(event.get("failureCode").asText()).isEqualTo("RETRY_EXHAUSTED");
+        assertThat(event.get("notificationId").asLong()).isEqualTo(notification.getId());
+    }
+
+    @Test
     void failedPublishRemainsRetryableAndCanBePublishedLater() {
         NotificationRequest request = request("outbox-retry@example.com");
         var notification = notificationService.createNotification(request);
@@ -388,7 +442,7 @@ class OutboxPublisherIntegrationTest {
     }
 
     private OutboxPublisher publisher(SqsClient client) {
-        return new OutboxPublisher(outboxRepository, client, Clock.systemUTC(), queueUrl, 30, 10);
+        return new OutboxPublisher(outboxRepository, client, Clock.systemUTC(), queueUrl, deadLetterQueueUrl, 30, 10);
     }
 
     private NotificationRequest request(String recipient) {
