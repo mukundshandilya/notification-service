@@ -28,6 +28,6 @@ public class NotificationMapper {
         Instant now = clock.instant();
         NotificationChannel channel = request.getChannel() == null
                 ? NotificationChannel.EMAIL : request.getChannel();
-        return new Notification(request.getRecipient(), request.getMessage(), channel, now, now);
+        return new Notification(request.getRecipient().trim(), request.getMessage(), channel, now, now);
     }
 }
