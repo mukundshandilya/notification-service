@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataAccessException;
 import org.slf4j.MDC;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -186,8 +187,8 @@ class OutboxPublisherIntegrationTest {
 
         NotificationRequest request = request("outbox-atomic@example.com");
         assertThatThrownBy(() -> notificationService.createNotification(request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("simulated outbox storage failure");
+                .isInstanceOf(DataAccessException.class)
+                .hasRootCauseMessage("simulated outbox storage failure");
 
         Integer notificationCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM notification WHERE recipient = ?",
