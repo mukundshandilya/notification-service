@@ -25,7 +25,7 @@ This roadmap distinguishes the current implementation from the target design. A 
 - Basic controller validation and exception handling exist.
 - Current master is a synchronous persistence/API foundation. It does not currently demonstrate a working SQS producer/consumer, email provider delivery, transactional outbox, durable idempotency or retry/DLQ flow.
 - The original placeholder AppTest has been replaced by a JUnit 5 test foundation with service unit tests, MockMvc tests, PostgreSQL Testcontainers tests and Java 21 Maven CI. PR #16 was merged into `master` on 2026-12-17 as commit `86a7767`; the master Java CI run passed.
-- PR #18 (`feat/security-config-logging-master`) is the clean master-based integration for environment-backed database configuration, safer logging, correlation ID validation and filter tests. PR #17 was closed as superseded and must not be merged. PR #18 remains Draft pending injected UTC clock coverage, credential-use confirmation/rotation where required, and final CI.
+- PR #18 (`feat/security-config-logging-master`) merged into `master` as `1dc650c` after Java 21 Maven verification passed on the final PR head. It provides environment-backed database configuration, safer logging, correlation ID validation, MDC cleanup, and an injectable UTC clock with deterministic tests. The previously committed credential was confirmed by the user to have been used only for local development; no shared-environment rotation was required. PR #17 remains closed as superseded.
 
 ## Test strategy
 
@@ -156,6 +156,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Work item | Branch / PR | Current state | Exit criteria |
 |---|---|---|---|
 | Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
-| Security/config/logging (#4) | `feat/security-config-logging-master` / #18 | Clean master-based PR; initial Java CI passed on `68620dc`; follow-up injected-clock and roadmap corrections are in progress | Verify injected UTC clock behavior and tests; confirm/rotate any shared database credential; final CI on latest head |
+| Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
