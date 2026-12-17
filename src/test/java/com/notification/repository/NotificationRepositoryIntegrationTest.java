@@ -30,6 +30,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.util.UUID;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -178,7 +179,8 @@ class NotificationRepositoryIntegrationTest {
                 new Notification("pending@example.com", "Pending message", now, now));
 
         Page<Notification> pending =
-                notificationRepository.findByStatus(NotificationStatus.PENDING,
+                notificationRepository.findByStatusAndTenantId(NotificationStatus.PENDING,
+                        UUID.fromString("00000000-0000-0000-0000-000000000001"),
                         PageRequest.of(0, 10, Sort.by(
                                 Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
 
