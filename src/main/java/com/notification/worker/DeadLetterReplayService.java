@@ -17,19 +17,16 @@ import java.util.UUID;
 public class DeadLetterReplayService {
 
     private final DeadLetterRepository repository;
-    private final NotificationDeliveryRepository notificationRepository;
     private final SqsClient sqsClient;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public DeadLetterReplayService(
             DeadLetterRepository repository,
-            NotificationDeliveryRepository notificationRepository,
             SqsClient sqsClient,
             ObjectMapper objectMapper,
             Clock clock) {
         this.repository = repository;
-        this.notificationRepository = notificationRepository;
         this.sqsClient = sqsClient;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -56,18 +53,11 @@ public class DeadLetterReplayService {
                 deadLetterId, operatorId, ticketReference, targetQueueUrl, clock.instant());
         boolean notificationReset = false;
         try {
-            if (claimed.notificationId() != null) {
-                notificationReset = notificationRepository.resetDeadLetteredForReplay(
-                        claimed.notificationId(), clock.instant());
-                if (!notificationReset) {
-                    throw new IllegalStateException(
-                            "Notification is not dead-lettered; refusing to replay a terminal or active delivery");
-                }
-            }
-            String replayPayload = prepareReplayPayload(claimed.rawPayload());
+            PreparedReplayPayload prepared = prepareReplayPayload(claimed);
+            notificationReset = prepared.notificationReset();
             sqsClient.sendMessage(SendMessageRequest.builder()
                     .queueUrl(targetQueueUrl)
-                    .messageBody(replayPayload)
+                    .messageBody(prepared.payload())
                     .build());
             if (!repository.completeReplay(deadLetterId, claimed.lockToken(), auditId, clock.instant())) {
                 throw new IllegalStateException("Dead-letter replay lease was lost after SQS accepted the message");
@@ -86,12 +76,30 @@ public class DeadLetterReplayService {
         }
     }
 
-    private String prepareReplayPayload(String rawPayload) {
+    private PreparedReplayPayload prepareReplayPayload(DeadLetterReplayRecord record) {
+        final JsonNode body;
         try {
-            JsonNode body = objectMapper.readTree(rawPayload);
-            if ("notification.dead_lettered".equals(body.path("eventType").asText())
-                    && body.hasNonNull("notificationId")) {
-                Long notificationId = body.get("notificationId").asLong();
+            body = objectMapper.readTree(record.rawPayload());
+        } catch (JsonProcessingException exception) {
+            // Invalid JSON can only be replayed unchanged after the consumer defect is corrected.
+            return new PreparedReplayPayload(record.rawPayload(), false);
+        }
+
+        Long notificationId = record.notificationId();
+        if (notificationId == null && body.hasNonNull("notificationId")) {
+            notificationId = body.get("notificationId").asLong();
+        }
+        boolean notificationReset = false;
+        if (notificationId != null) {
+            if (!repository.resetDeadLetteredForReplay(notificationId, clock.instant())) {
+                throw new IllegalStateException(
+                        "Notification is not dead-lettered or pending; refusing to replay a terminal delivery");
+            }
+            notificationReset = true;
+        }
+
+        if ("notification.dead_lettered".equals(body.path("eventType").asText())) {
+            try {
                 DeadLetterEvent deadLetterEvent = objectMapper.treeToValue(body, DeadLetterEvent.class);
                 NotificationCreatedEvent retryEvent = new NotificationCreatedEvent(
                         UUID.randomUUID(),
@@ -101,18 +109,20 @@ public class DeadLetterReplayService {
                         deadLetterEvent.correlationId(),
                         deadLetterEvent.traceparent(),
                         clock.instant());
-                return objectMapper.writeValueAsString(retryEvent);
+                return new PreparedReplayPayload(objectMapper.writeValueAsString(retryEvent), notificationReset);
+            } catch (JsonProcessingException exception) {
+                throw new IllegalStateException("Dead-letter event could not be converted into a retry event", exception);
             }
-            return rawPayload;
-        } catch (JsonProcessingException exception) {
-            // A malformed poison message is replayed unchanged only after an operator fixes the consumer.
-            return rawPayload;
         }
+        return new PreparedReplayPayload(record.rawPayload(), notificationReset);
     }
 
     private void requireValue(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " is required for an audited replay");
         }
+    }
+
+    private record PreparedReplayPayload(String payload, boolean notificationReset) {
     }
 }
