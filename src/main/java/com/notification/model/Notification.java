@@ -23,10 +23,10 @@ public class Notification {
     @Column(name = "tenant_id", nullable = false, updatable = false)
     private UUID tenantId;
 
-    @Column(nullable = false, length = 320)
+    @Column(nullable = true, length = 320)
     private String recipient;
 
-    @Column(nullable = false, length = 500)
+    @Column(nullable = true, length = 500)
     private String message;
 
     @Enumerated(EnumType.STRING)
@@ -49,6 +49,9 @@ public class Notification {
     private String lastErrorDetail;
 
     private Instant sentAt;
+
+    @Column(name = "payload_purged_at")
+    private Instant payloadPurgedAt;
 
     private Instant deliveryLeaseUntil;
 
@@ -134,6 +137,7 @@ public class Notification {
                 : lastErrorDetail.substring(0, Math.min(lastErrorDetail.length(), 1000));
     }
     public Instant getSentAt() { return sentAt; }
+    public Instant getPayloadPurgedAt() { return payloadPurgedAt; }
     public Instant getDeliveryLeaseUntil() { return deliveryLeaseUntil; }
     public UUID getDeliveryLockToken() { return deliveryLockToken; }
     public String getProviderMessageId() { return providerMessageId; }
