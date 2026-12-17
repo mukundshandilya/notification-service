@@ -35,6 +35,10 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.CreateQueueRequest;
+import software.amazon.awssdk.services.sqs.model.GetQueueAttributesRequest;
+import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
+import software.amazon.awssdk.services.sqs.model.MessageSystemAttributeName;
+import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
 import software.amazon.awssdk.services.sqs.model.SqsException;
@@ -43,6 +47,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.sql.Timestamp;
 import java.util.UUID;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -117,11 +122,20 @@ class OutboxPublisherIntegrationTest {
                         AwsBasicCredentials.create(localStack.getAccessKey(), localStack.getSecretKey())))
                 .region(Region.of(localStack.getRegion()))
                 .build();
-        queueUrl = sqsClient.createQueue(CreateQueueRequest.builder()
-                .queueName("notification-outbox-" + UUID.randomUUID())
-                .build()).queueUrl();
         deadLetterQueueUrl = sqsClient.createQueue(CreateQueueRequest.builder()
                 .queueName("notification-dlq-" + UUID.randomUUID())
+                .build()).queueUrl();
+        String deadLetterArn = sqsClient.getQueueAttributes(GetQueueAttributesRequest.builder()
+                .queueUrl(deadLetterQueueUrl)
+                .attributeNames(QueueAttributeName.QUEUE_ARN)
+                .build()).attributes().get(QueueAttributeName.QUEUE_ARN);
+        String redrivePolicy = "{\\"deadLetterTargetArn\\":\\"" + deadLetterArn
+                + "\\",\\"maxReceiveCount\\":\\"2\\"}";
+        queueUrl = sqsClient.createQueue(CreateQueueRequest.builder()
+                .queueName("notification-outbox-" + UUID.randomUUID())
+                .attributes(Map.of(
+                        QueueAttributeName.VISIBILITY_TIMEOUT, "1",
+                        QueueAttributeName.REDRIVE_POLICY, redrivePolicy))
                 .build()).queueUrl();
     }
 
@@ -339,6 +353,47 @@ class OutboxPublisherIntegrationTest {
         JsonNode event = objectMapper.readTree(message.body());
         assertThat(event.get("eventType").asText()).isEqualTo("notification.retry_scheduled");
         assertThat(event.get("notificationId").asLong()).isEqualTo(notification.getId());
+    }
+
+    @Test
+    void poisonMessageIsRedrivenToDlqAndCapturedDurably() {
+        sqsClient.sendMessage(request -> request.queueUrl(queueUrl).messageBody("{not-json"));
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            var received = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
+                    .queueUrl(queueUrl)
+                    .maxNumberOfMessages(1)
+                    .waitTimeSeconds(1)
+                    .visibilityTimeout(0)
+                    .build());
+            if (received.messages().isEmpty()) {
+                break;
+            }
+            sqsClient.changeMessageVisibility(ChangeMessageVisibilityRequest.builder()
+                    .queueUrl(queueUrl)
+                    .receiptHandle(received.messages().get(0).receiptHandle())
+                    .visibilityTimeout(0)
+                    .build());
+        }
+
+        var deadLetterMessages = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
+                .queueUrl(deadLetterQueueUrl)
+                .maxNumberOfMessages(1)
+                .waitTimeSeconds(1)
+                .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
+                .build()).messages();
+        assertThat(deadLetterMessages).hasSize(1);
+
+        DeadLetterCaptureWorker captureWorker = new DeadLetterCaptureWorker(
+                sqsClient, objectMapper, deadLetterCaptureService, deadLetterQueueUrl, 0);
+        captureWorker.processMessage(deadLetterMessages.get(0));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT failure_code FROM dead_letter_record WHERE sqs_message_id = ?",
+                String.class, deadLetterMessages.get(0).messageId())).isEqualTo("INVALID_DLQ_JSON");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT receive_count FROM dead_letter_record WHERE sqs_message_id = ?",
+                Integer.class, deadLetterMessages.get(0).messageId())).isGreaterThanOrEqualTo(2);
     }
 
     @Test
