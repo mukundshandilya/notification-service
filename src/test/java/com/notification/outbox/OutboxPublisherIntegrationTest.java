@@ -282,6 +282,49 @@ class OutboxPublisherIntegrationTest {
     }
 
     @Test
+    void dueRetryIsEnqueuedOnceAndPublishedAsRetryEvent() throws Exception {
+        var notification = notificationService.createNotification(request("retry-scheduler@example.com"));
+        Instant now = Instant.now();
+        jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'RETRY_SCHEDULED',
+                    attempt_count = 1,
+                    next_attempt_at = ?,
+                    updated_at = ?,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ?
+                """,
+                Timestamp.from(now.minusSeconds(1)),
+                Timestamp.from(now.minusSeconds(1)),
+                notification.getId());
+
+        assertThat(outboxRepository.enqueueDueRetries(now, 10)).isEqualTo(1);
+        assertThat(outboxRepository.enqueueDueRetries(now, 10)).isZero();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM outbox_event
+                WHERE notification_id = ?
+                  AND event_type = 'notification.retry_scheduled'
+                  AND event_sequence = 1
+                """, Integer.class, notification.getId())).isEqualTo(1);
+
+        jdbcTemplate.update("""
+                UPDATE outbox_event
+                SET status = 'PUBLISHED', published_at = ?, locked_until = NULL, lock_token = NULL
+                WHERE notification_id = ? AND event_type = 'notification.created'
+                """, Timestamp.from(now), notification.getId());
+
+        assertThat(publisher(sqsClient).publishBatch(10)).isEqualTo(1);
+        var message = sqsClient.receiveMessage(receiveRequest -> receiveRequest
+                .queueUrl(queueUrl)
+                .maxNumberOfMessages(1)
+                .waitTimeSeconds(1)).messages().get(0);
+        JsonNode event = objectMapper.readTree(message.body());
+        assertThat(event.get("eventType").asText()).isEqualTo("notification.retry_scheduled");
+        assertThat(event.get("notificationId").asLong()).isEqualTo(notification.getId());
+    }
+
+    @Test
     void failedPublishRemainsRetryableAndCanBePublishedLater() {
         NotificationRequest request = request("outbox-retry@example.com");
         var notification = notificationService.createNotification(request);
