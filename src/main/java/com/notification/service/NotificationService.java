@@ -11,6 +11,7 @@ import com.notification.mapper.NotificationMapper;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
 import com.notification.repository.NotificationRepository;
+import com.notification.security.TenantContext;
 import com.notification.outbox.OutboxEventRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,20 +29,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class NotificationService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
-    private static final String IDEMPOTENCY_SCOPE = "single-tenant-default";
     private static final String CREATE_OPERATION = "CREATE_NOTIFICATION";
     private static final Duration IDEMPOTENCY_RETENTION = Duration.ofHours(24);
 
     private static final String CLAIM_IDEMPOTENCY_KEY = """
             INSERT INTO idempotency_record
-                (scope_id, operation, idempotency_key, request_hash, notification_id, created_at, expires_at)
+                (tenant_id, operation, idempotency_key, request_hash, notification_id, created_at, expires_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (scope_id, operation, idempotency_key)
+            ON CONFLICT (tenant_id, operation, idempotency_key)
             DO UPDATE SET
                 request_hash = EXCLUDED.request_hash,
                 notification_id = EXCLUDED.notification_id,
@@ -54,7 +55,7 @@ public class NotificationService {
     private static final String FIND_IDEMPOTENCY_RECORD = """
             SELECT request_hash, notification_id
             FROM idempotency_record
-            WHERE scope_id = ? AND operation = ? AND idempotency_key = ?
+            WHERE tenant_id = ? AND operation = ? AND idempotency_key = ?
             """;
 
     private final NotificationRepository repository;
@@ -62,18 +63,27 @@ public class NotificationService {
     private final Clock clock;
     private final NotificationRequestHasher requestHasher;
     private final OutboxEventRepository outboxEventRepository;
+    private final TenantContext tenantContext;
+    private final TenantRateLimiter tenantRateLimiter;
+    private final TenantQuotaService tenantQuotaService;
 
     public NotificationService(
             NotificationRepository repository,
             JdbcTemplate jdbcTemplate,
             Clock clock,
             NotificationRequestHasher requestHasher,
-            OutboxEventRepository outboxEventRepository) {
+            OutboxEventRepository outboxEventRepository,
+            TenantContext tenantContext,
+            TenantRateLimiter tenantRateLimiter,
+            TenantQuotaService tenantQuotaService) {
         this.repository = repository;
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
         this.requestHasher = requestHasher;
         this.outboxEventRepository = outboxEventRepository;
+        this.tenantContext = tenantContext;
+        this.tenantRateLimiter = tenantRateLimiter;
+        this.tenantQuotaService = tenantQuotaService;
     }
 
     @Transactional
@@ -84,10 +94,13 @@ public class NotificationService {
     @Transactional
     public NotificationCreationResult createNotification(
             NotificationRequest request, String idempotencyKey) {
+        UUID tenantId = tenantContext.currentTenantId();
+        tenantRateLimiter.consumeRequest(tenantId);
         String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
-        Notification candidate = persistNotification(request);
+        Notification candidate = persistNotification(request, tenantId);
 
         if (normalizedKey == null) {
+            tenantQuotaService.reserveDailyNotification(tenantId);
             outboxEventRepository.enqueueNotificationCreated(candidate);
             return new NotificationCreationResult(
                     NotificationMapper.toNotificationResponseDTO(candidate), false, false);
@@ -98,7 +111,7 @@ public class NotificationService {
         List<Long> claimedNotificationIds = jdbcTemplate.query(
                 CLAIM_IDEMPOTENCY_KEY,
                 (resultSet, rowNumber) -> resultSet.getLong("notification_id"),
-                IDEMPOTENCY_SCOPE,
+                tenantId,
                 CREATE_OPERATION,
                 normalizedKey,
                 requestHash,
@@ -107,6 +120,7 @@ public class NotificationService {
                 Timestamp.from(now.plus(IDEMPOTENCY_RETENTION)));
 
         if (!claimedNotificationIds.isEmpty()) {
+            tenantQuotaService.reserveDailyNotification(tenantId);
             outboxEventRepository.enqueueNotificationCreated(candidate);
             return new NotificationCreationResult(
                     NotificationMapper.toNotificationResponseDTO(candidate), false, true);
@@ -117,7 +131,7 @@ public class NotificationService {
                 (resultSet, rowNumber) -> new ExistingIdempotencyRecord(
                         resultSet.getString("request_hash"),
                         resultSet.getLong("notification_id")),
-                IDEMPOTENCY_SCOPE,
+                tenantId,
                 CREATE_OPERATION,
                 normalizedKey);
 
@@ -134,7 +148,7 @@ public class NotificationService {
         repository.delete(candidate);
         repository.flush();
 
-        Notification original = repository.findById(existing.notificationId())
+        Notification original = repository.findByIdAndTenantId(existing.notificationId(), tenantId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Idempotency record references a missing notification"));
 
@@ -142,11 +156,11 @@ public class NotificationService {
                 NotificationMapper.toNotificationResponseDTO(original), true, true);
     }
 
-    private Notification persistNotification(NotificationRequest request) {
+    private Notification persistNotification(NotificationRequest request, UUID tenantId) {
         try {
             log.info("Initiating notification persistence");
             Notification persisted = repository.saveAndFlush(
-                    NotificationMapper.toNotificationModel(request, clock));
+                    NotificationMapper.toNotificationModel(request, clock, tenantId));
             log.info("Notification persisted successfully, id={}", persisted.getId());
             return persisted;
         } catch (DataAccessException exception) {
@@ -170,9 +184,11 @@ public class NotificationService {
     }
 
     public NotificationResponse getNotification(Long id) {
+        UUID tenantId = tenantContext.currentTenantId();
+        tenantRateLimiter.consumeRequest(tenantId);
         log.info("Fetching notification id={}", id);
 
-        Optional<Notification> optionalEntity = repository.findById(id);
+        Optional<Notification> optionalEntity = repository.findByIdAndTenantId(id, tenantId);
         if (optionalEntity.isEmpty()) {
             throw new NotificationNotFoundException("Notification not found");
         }
@@ -189,11 +205,13 @@ public class NotificationService {
             throw new IllegalArgumentException("page must be non-negative and size must be between 1 and 100");
         }
 
+        UUID tenantId = tenantContext.currentTenantId();
+        tenantRateLimiter.consumeRequest(tenantId);
         Sort stableOrder = Sort.by(
                 Sort.Order.desc("createdAt"),
                 Sort.Order.desc("id"));
-        Page<Notification> notifications = repository.findByStatus(
-                status, PageRequest.of(page, size, stableOrder));
+        Page<Notification> notifications = repository.findByStatusAndTenantId(
+                status, tenantId, PageRequest.of(page, size, stableOrder));
 
         List<NotificationResponse> responses = notifications.getContent().stream()
                 .map(NotificationMapper::toNotificationResponseDTO)
