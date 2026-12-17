@@ -136,10 +136,13 @@ The application reads the following settings:
 | `DB_USERNAME` | No | `dev` |
 | `DB_PASSWORD` | Yes | No default |
 | `AWS_REGION` | No | `us-east-1` |
+| `AWS_SQS_ENDPOINT` | No | Empty (set for a local SQS-compatible endpoint) |
 | `SQS_QUEUE_URL` | Required only when publisher or worker is enabled | Empty |
 | `OUTBOX_PUBLISHER_ENABLED` | No | `false` |
 | `NOTIFICATION_WORKER_ENABLED` | No | `false` |
 | `NOTIFICATION_WORKER_CONCURRENCY` | No | `4` |
+| `NOTIFICATION_WORKER_WAIT_TIME_SECONDS` | No | `10` |
+| `NOTIFICATION_WORKER_VISIBILITY_TIMEOUT_SECONDS` | No | `60` |
 | `NOTIFICATION_PROVIDER_TYPE` | No | `fake` |
 
 PowerShell:
