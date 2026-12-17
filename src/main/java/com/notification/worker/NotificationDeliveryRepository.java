@@ -202,6 +202,25 @@ public class NotificationDeliveryRepository {
         return updated == 1;
     }
 
+
+    public boolean resetDeadLetteredForReplay(Long notificationId, Instant updatedAt) {
+        int updated = jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'PENDING',
+                    attempt_count = 0,
+                    next_attempt_at = NULL,
+                    updated_at = ?,
+                    last_error_code = NULL,
+                    last_error_detail = NULL,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ? AND status = 'DEAD_LETTERED'
+                """,
+                Timestamp.from(updatedAt),
+                notificationId);
+        return updated == 1;
+    }
+
     private String truncate(String value, int maxLength) {
         if (value == null) {
             return null;
