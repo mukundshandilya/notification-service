@@ -129,8 +129,8 @@ class OutboxPublisherIntegrationTest {
                 .queueUrl(deadLetterQueueUrl)
                 .attributeNames(QueueAttributeName.QUEUE_ARN)
                 .build()).attributes().get(QueueAttributeName.QUEUE_ARN);
-        String redrivePolicy = "{\\"deadLetterTargetArn\\":\\"" + deadLetterArn
-                + "\\",\\"maxReceiveCount\\":\\"2\\"}";
+        String redrivePolicy = "{\"deadLetterTargetArn\":\"" + deadLetterArn
+                + "\",\"maxReceiveCount\":\"2\"}";
         queueUrl = sqsClient.createQueue(CreateQueueRequest.builder()
                 .queueName("notification-outbox-" + UUID.randomUUID())
                 .attributes(Map.of(
