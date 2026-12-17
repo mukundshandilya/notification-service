@@ -1,0 +1,127 @@
+# Notification Service — Engineering Roadmap
+
+## Product objective
+
+Build this repository into a credible, production-oriented notification platform and flagship backend engineering case study.
+
+The project should demonstrate:
+
+1. Enterprise-grade Java 21 and Spring Boot engineering.
+2. Distributed systems and asynchronous processing.
+3. AWS architecture and operational reliability.
+4. Database consistency and durable idempotency.
+5. Production-oriented testing, observability and security.
+
+This roadmap distinguishes the current implementation from the target design. A capability must not be described as implemented until it exists in code and has meaningful tests; deployment claims additionally require a verified deployed environment.
+
+## Current baseline (master snapshot reviewed 2026-12-17)
+
+- Java 21, Spring Boot 3.5.0, Maven.
+- Spring Web, Jakarta Validation, Spring Data JPA and PostgreSQL driver.
+- API supports creating a notification, retrieving by ID and retrieving notifications by status.
+- Notification persistence model currently has recipient, message, status (PENDING/SENT/FAILED), createdAt and updatedAt.
+- Basic DTO/mapper/service/repository separation exists.
+- A servlet filter creates/propagates requestId and places it in SLF4J MDC.
+- Basic controller validation and exception handling exist.
+- Current master is a synchronous persistence/API foundation. It does not currently demonstrate a working SQS producer/consumer, email provider delivery, transactional outbox, durable idempotency or retry/DLQ flow.
+- Existing AppTest is a placeholder and does not verify behavior.
+- The current GitHub Actions workflow is Slack notification only; it is not a Maven build/test CI workflow.
+
+## Target architecture (evolve incrementally)
+
+```text
+Client
+  |
+  v
+Spring Boot API
+  |-- authentication / tenant context
+  |-- validation / rate limits
+  |-- idempotency key
+  |
+  v
+PostgreSQL transaction
+  |-- notification
+  |-- idempotency record
+  |-- outbox event
+  |
+  v
+Outbox publisher ---> AWS SQS ---> Notification worker
+                                  |-- state claim / deduplication
+                                  |-- template rendering
+                                  |-- provider adapter
+                                  |-- delivery outcome
+                                  v
+                              PostgreSQL
+
+Failures: bounded retry policy -> SQS redrive policy -> DLQ
+Operations: metrics, traces, structured logs, dashboards, runbooks
+```
+
+Start as a modular monolith. Do not split into microservices until there is a demonstrated deployment, scaling, ownership or fault-isolation need.
+
+## Engineering principles
+
+- PostgreSQL is the durable source of truth for notification state.
+- Assume at-least-once queue delivery; make consumers safe under duplicates.
+- Use database constraints and transactions for correctness, not in-memory locks.
+- Use a transactional outbox to close the database-commit/queue-publish gap.
+- Define one clear owner for retries; avoid overlapping application and SQS retry loops.
+- Do not claim exactly-once external delivery. Provider acceptance and local persistence can become ambiguous when a worker crashes between the two.
+- Do not log message bodies, credentials or unnecessary recipient PII.
+- Use UTC instants and injectable clocks.
+- Use schema migrations for controlled database evolution.
+- Treat observability, security, tests and runbooks as product features.
+- Keep configuration externalized and use least-privilege cloud identity.
+- Keep API contracts explicit and backward-compatible where practical.
+
+## Delivery sequence
+
+| Phase | Outcome | GitHub issue |
+|---|---|---|
+| 0 | Secure config, safe logs, request correlation, UTC time | #4 |
+| 1 | Automated tests and required Maven CI | #5 |
+| 2 | Durable lifecycle model and migrations | #6 |
+| 3 | PostgreSQL-backed idempotent API creation | #7 |
+| 4 | Transactional outbox and SQS publisher | #8 |
+| 5 | Idempotent SQS consumer and provider abstraction | #9 |
+| 6 | Retry strategy, redrive and DLQ recovery | #10 |
+| 7 | Pagination and stable error contracts | #11 |
+| 8 | Authentication, tenancy, quotas and rate limits | #12 |
+| 9 | Metrics, tracing, health and runbooks | #13 |
+| 10 | Containerization and deployment pipeline | #14 |
+| Cross-cutting | Architecture docs, ADRs and failure-mode guide | #15 |
+
+Work in order where dependencies require it. The issue numbers express the planned backlog, not proof of completion.
+
+## Definition of done
+
+A feature is complete only when:
+- The behavior is implemented and documented.
+- Unit tests cover decision logic and edge cases.
+- Integration tests cover persistence, transactions or AWS boundary behavior where relevant.
+- Failure and duplicate scenarios are tested.
+- Logs/metrics/traces expose useful operational evidence without leaking sensitive data.
+- Configuration and operational impact are documented.
+- CI passes on the exact commit.
+- README/capability matrix reflects the actual state.
+
+## Repository maturity labels
+
+Use these terms consistently:
+- **Implemented** — code exists.
+- **Tested** — meaningful automated tests pass.
+- **Integrated** — relevant external boundaries are exercised.
+- **Deployed** — a real environment and smoke test are verified.
+- **Planned** — not yet implemented.
+
+## Learning and interview value
+
+For each major feature, capture:
+1. The engineering invariant/problem.
+2. The design and alternatives considered.
+3. Failure modes and trade-offs.
+4. Tests proving the behavior.
+5. Operational signals and recovery procedure.
+6. A concise explanation suitable for a senior backend/system-design interview.
+
+The objective is not to maximize tool count or microservice count. It is to demonstrate correctness, reliability and engineering judgment.
