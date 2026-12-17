@@ -181,6 +181,10 @@ class OutboxPublisherIntegrationTest {
             assertThat(executor.getThreadPoolExecutor().awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         }
 
+        assertThat(sqsClient.receiveMessage(receiveRequest -> receiveRequest
+                .queueUrl(queueUrl)
+                .maxNumberOfMessages(1)
+                .waitTimeSeconds(1)).messages()).isEmpty();
         assertThat(outboxStatus(notification.getId())).isEqualTo("PUBLISHED");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT status FROM notification WHERE id = ?", String.class, notification.getId()))
