@@ -99,7 +99,7 @@ class NotificationRepositoryIntegrationTest {
                 .schemas(schema)
                 .defaultSchema(schema)
                 .baselineOnMigrate(true)
-                .baselineVersion("1")
+                .baselineVersion("0")
                 .load()
                 .migrate();
 
