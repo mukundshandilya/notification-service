@@ -2,6 +2,7 @@ package com.notification.config;
 
 import java.io.IOException;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +20,9 @@ import jakarta.servlet.http.HttpServletResponse;
 @Component
 public class CorrelationFilter implements Filter {
 
-    private static final String REQUEST_ID = "requestId";
+    static final String REQUEST_ID = "requestId";
+    private static final int MAX_REQUEST_ID_LENGTH = 64;
+    private static final Pattern VALID_REQUEST_ID = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
     private static final Logger log = LoggerFactory.getLogger(CorrelationFilter.class);
 
     @Override
@@ -29,9 +32,13 @@ public class CorrelationFilter implements Filter {
         HttpServletRequest httpRequest = (HttpServletRequest) request;
         HttpServletResponse httpResponse = (HttpServletResponse) response;
 
-        String requestId = httpRequest.getHeader(REQUEST_ID);
-        if (requestId == null || requestId.isEmpty()) {
-            requestId = UUID.randomUUID().toString();
+        String suppliedRequestId = httpRequest.getHeader(REQUEST_ID);
+        String requestId = isValidRequestId(suppliedRequestId)
+                ? suppliedRequestId
+                : UUID.randomUUID().toString();
+
+        if (suppliedRequestId != null && !isValidRequestId(suppliedRequestId)) {
+            log.warn("Invalid requestId header received; generated a new correlation ID");
         }
 
         MDC.put(REQUEST_ID, requestId);
@@ -40,11 +47,17 @@ public class CorrelationFilter implements Filter {
 
         try {
             chain.doFilter(request, response);
-        } catch (Exception e) {
-            log.error("Request failed {}", e);
-            throw e;
+        } catch (IOException | ServletException exception) {
+            log.error("Request processing failed");
+            throw exception;
         } finally {
             MDC.remove(REQUEST_ID);
         }
+    }
+
+    static boolean isValidRequestId(String requestId) {
+        return requestId != null
+                && requestId.length() <= MAX_REQUEST_ID_LENGTH
+                && VALID_REQUEST_ID.matcher(requestId).matches();
     }
 }
