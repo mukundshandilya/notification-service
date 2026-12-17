@@ -143,6 +143,15 @@ public class DeadLetterRepository {
                 """, truncate(failureCode, 100), Timestamp.from(now), auditId);
     }
 
+
+    public boolean isReplayed(UUID deadLetterId) {
+        Boolean replayed = jdbcTemplate.queryForObject(
+                "SELECT status = 'REPLAYED' FROM dead_letter_record WHERE id = ?",
+                Boolean.class,
+                deadLetterId);
+        return Boolean.TRUE.equals(replayed);
+    }
+
     public boolean isOpen(UUID deadLetterId) {
         Boolean open = jdbcTemplate.queryForObject(
                 "SELECT status = 'OPEN' FROM dead_letter_record WHERE id = ?",
