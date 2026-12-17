@@ -7,7 +7,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Optional;
+import java.util.UUID;
+
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
-    Page<Notification> findByStatus(NotificationStatus status, Pageable pageable);
+    Optional<Notification> findByIdAndTenantId(Long id, UUID tenantId);
+
+    Page<Notification> findByStatusAndTenantId(
+            NotificationStatus status, UUID tenantId, Pageable pageable);
 }
