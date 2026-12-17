@@ -122,6 +122,125 @@ public class OutboxEventRepository {
                 lockToken);
     }
 
+
+    @Transactional
+    public int enqueueDueRetries(Instant now, int batchSize) {
+        return jdbcTemplate.update("""
+                WITH due AS (
+                    SELECT n.id AS notification_id,
+                           n.attempt_count AS event_sequence,
+                           COALESCE(latest.correlation_id, gen_random_uuid()::text) AS correlation_id,
+                           latest.traceparent
+                    FROM notification n
+                    LEFT JOIN LATERAL (
+                        SELECT event.correlation_id, event.traceparent
+                        FROM outbox_event event
+                        WHERE event.notification_id = n.id
+                        ORDER BY event.created_at DESC
+                        LIMIT 1
+                    ) latest ON TRUE
+                    WHERE n.status = 'RETRY_SCHEDULED'
+                      AND n.next_attempt_at <= ?
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM outbox_event existing
+                          WHERE existing.notification_id = n.id
+                            AND existing.event_type = 'notification.retry_scheduled'
+                            AND existing.event_sequence = n.attempt_count
+                      )
+                    ORDER BY n.next_attempt_at
+                    LIMIT ?
+                    FOR UPDATE OF n SKIP LOCKED
+                ),
+                event_rows AS (
+                    SELECT gen_random_uuid() AS event_id, due.*
+                    FROM due
+                )
+                INSERT INTO outbox_event (
+                    event_id, aggregate_type, notification_id, event_type, event_sequence,
+                    schema_version, payload, correlation_id, traceparent, status,
+                    attempt_count, available_at, created_at
+                )
+                SELECT event_rows.event_id,
+                       'Notification',
+                       event_rows.notification_id,
+                       'notification.retry_scheduled',
+                       event_rows.event_sequence,
+                       1,
+                       jsonb_build_object(
+                           'eventId', event_rows.event_id,
+                           'eventType', 'notification.retry_scheduled',
+                           'schemaVersion', 1,
+                           'notificationId', event_rows.notification_id,
+                           'correlationId', event_rows.correlation_id,
+                           'traceparent', event_rows.traceparent,
+                           'occurredAt', ?::timestamptz
+                       ),
+                       event_rows.correlation_id,
+                       event_rows.traceparent,
+                       'PENDING',
+                       0,
+                       ?,
+                       ?
+                FROM event_rows
+                ON CONFLICT (notification_id, event_type, event_sequence) DO NOTHING
+                """,
+                Timestamp.from(now),
+                Math.max(1, batchSize),
+                Timestamp.from(now),
+                Timestamp.from(now),
+                Timestamp.from(now));
+    }
+
+    public void enqueueDeadLetterEvent(
+            Long notificationId,
+            int attemptCount,
+            String failureCode,
+            String safeFailureDetail) {
+        Instant now = clock.instant();
+        UUID eventId = UUID.randomUUID();
+        String correlationId = MDC.get(REQUEST_ID_MDC_KEY);
+        if (correlationId == null || correlationId.isBlank()) {
+            correlationId = UUID.randomUUID().toString();
+        }
+        String traceparent = MDC.get(TRACEPARENT_MDC_KEY);
+        DeadLetterEvent event = new DeadLetterEvent(
+                eventId,
+                "notification.dead_lettered",
+                1,
+                notificationId,
+                correlationId,
+                traceparent,
+                failureCode,
+                safeFailureDetail,
+                now);
+
+        final String payload;
+        try {
+            payload = objectMapper.writeValueAsString(event);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize notification dead-letter event", exception);
+        }
+
+        jdbcTemplate.update("""
+                INSERT INTO outbox_event (
+                    event_id, aggregate_type, notification_id, event_type, event_sequence,
+                    schema_version, payload, correlation_id, traceparent, status,
+                    attempt_count, available_at, created_at
+                )
+                VALUES (?, 'Notification', ?, 'notification.dead_lettered', ?,
+                        1, ?::jsonb, ?, ?, 'PENDING', 0, ?, ?)
+                """,
+                eventId,
+                notificationId,
+                Math.max(1, attemptCount),
+                payload,
+                correlationId,
+                traceparent,
+                Timestamp.from(now),
+                Timestamp.from(now));
+    }
+
     public boolean markPublished(UUID eventId, UUID lockToken, Instant publishedAt) {
         int updated = jdbcTemplate.update("""
                 UPDATE outbox_event
