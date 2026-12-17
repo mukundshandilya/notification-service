@@ -14,7 +14,7 @@ public enum NotificationStatus {
     DEAD_LETTERED;
 
     private static final Map<NotificationStatus, Set<NotificationStatus>> TRANSITIONS = Map.of(
-            PENDING, EnumSet.of(QUEUED, FAILED),
+            PENDING, EnumSet.of(QUEUED, PROCESSING, FAILED),
             QUEUED, EnumSet.of(PROCESSING, FAILED, DEAD_LETTERED),
             PROCESSING, EnumSet.of(SENT, RETRY_SCHEDULED, FAILED, DEAD_LETTERED),
             RETRY_SCHEDULED, EnumSet.of(QUEUED, PROCESSING, FAILED, DEAD_LETTERED),

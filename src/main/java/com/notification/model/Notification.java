@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "notification")
@@ -45,6 +46,10 @@ public class Notification {
     private String lastErrorDetail;
 
     private Instant sentAt;
+
+    private Instant deliveryLeaseUntil;
+
+    private UUID deliveryLockToken;
 
     @Column(length = 255)
     private String providerMessageId;
@@ -112,6 +117,8 @@ public class Notification {
                 : lastErrorDetail.substring(0, Math.min(lastErrorDetail.length(), 1000));
     }
     public Instant getSentAt() { return sentAt; }
+    public Instant getDeliveryLeaseUntil() { return deliveryLeaseUntil; }
+    public UUID getDeliveryLockToken() { return deliveryLockToken; }
     public String getProviderMessageId() { return providerMessageId; }
     public void setProviderMessageId(String providerMessageId) { this.providerMessageId = providerMessageId; }
     public Instant getCreatedAt() { return createdAt; }

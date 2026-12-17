@@ -164,5 +164,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
 | Database-backed idempotency (#7) | PR #20 | **Merged** into `master` as `b26722e`; exact PR head passed Java 21 Maven CI and PostgreSQL replay/mismatch/concurrency/expiry tests | Complete |
 | Transactional outbox and SQS publisher (#8) | PR #21 | **Merged** into `master` as `9801678`; exact PR head passed Java 21 Maven CI, PostgreSQL atomicity/lease tests and LocalStack SQS send/recovery tests | Complete |
+| Idempotent SQS consumer and provider adapter (#9) | PR #22 | Implementation in progress; V5 delivery leases, persistent fake-provider idempotency, bounded worker and end-to-end tests are being added; CI pending | Do not merge until API-to-SQS-to-worker-to-provider flow, ack rules, concurrency and shutdown pass |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
