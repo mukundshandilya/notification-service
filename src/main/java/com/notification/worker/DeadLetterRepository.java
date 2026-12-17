@@ -73,10 +73,11 @@ public class DeadLetterRepository {
                 WHERE id = ?
                   AND (status = 'OPEN'
                        OR (status = 'REPLAYING' AND replay_lease_until <= ?))
-                RETURNING id, raw_payload, replay_lock_token
+                RETURNING id, notification_id, raw_payload, replay_lock_token
                 """,
                 (resultSet, rowNumber) -> new DeadLetterReplayRecord(
                         resultSet.getObject("id", UUID.class),
+                        resultSet.getObject("notification_id", Long.class),
                         resultSet.getString("raw_payload"),
                         resultSet.getObject("replay_lock_token", UUID.class)),
                 lockToken,
@@ -140,6 +141,39 @@ public class DeadLetterRepository {
                 SET result = 'FAILED', failure_code = ?, completed_at = ?
                 WHERE id = ? AND result = 'REQUESTED'
                 """, truncate(failureCode, 100), Timestamp.from(now), auditId);
+    }
+
+    public boolean resetDeadLetteredForReplay(Long notificationId, Instant updatedAt) {
+        if (notificationId == null) {
+            return true;
+        }
+        int updated = jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'PENDING',
+                    attempt_count = 0,
+                    next_attempt_at = NULL,
+                    updated_at = ?,
+                    last_error_code = NULL,
+                    last_error_detail = NULL,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ? AND status = 'DEAD_LETTERED'
+                """, Timestamp.from(updatedAt), notificationId);
+        return updated == 1;
+    }
+
+    public void restoreDeadLetteredAfterReplayFailure(Long notificationId, Instant updatedAt) {
+        if (notificationId == null) {
+            return;
+        }
+        jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'DEAD_LETTERED',
+                    updated_at = ?,
+                    last_error_code = 'DLQ_REPLAY_FAILED',
+                    last_error_detail = 'Dead-letter replay did not complete; inspect replay audit'
+                WHERE id = ? AND status = 'PENDING'
+                """, Timestamp.from(updatedAt), notificationId);
     }
 
     private String truncate(String value, int maxLength) {
