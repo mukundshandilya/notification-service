@@ -99,6 +99,7 @@ class OutboxPublisherIntegrationTest {
 
     @BeforeEach
     void createQueue() {
+        jdbcTemplate.execute("TRUNCATE TABLE provider_delivery, idempotency_record, outbox_event, notification RESTART IDENTITY CASCADE");
         sqsClient = SqsClient.builder()
                 .endpointOverride(localStack.getEndpointOverride(LocalStackContainer.Service.SQS))
                 .credentialsProvider(StaticCredentialsProvider.create(
