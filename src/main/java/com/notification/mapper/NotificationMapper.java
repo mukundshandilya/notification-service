@@ -13,8 +13,6 @@ public class NotificationMapper {
     public static NotificationResponse toNotificationResponseDTO(Notification notification) {
         NotificationResponse response = new NotificationResponse();
         response.setId(notification.getId());
-        response.setMessage(notification.getMessage());
-        response.setRecipient(notification.getRecipient());
         response.setStatus(notification.getStatus());
         response.setChannel(notification.getChannel());
         response.setCreatedAt(notification.getCreatedAt());
