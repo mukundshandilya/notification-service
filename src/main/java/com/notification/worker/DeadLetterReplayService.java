@@ -64,6 +64,9 @@ public class DeadLetterReplayService {
                 throw new IllegalStateException("Dead-letter replay lease was lost after SQS accepted the message");
             }
         } catch (RuntimeException exception) {
+            if (notificationReset) {
+                repository.restoreDeadLetteredAfterReplayFailure(claimed.notificationId(), clock.instant());
+            }
             repository.failReplay(
                     deadLetterId,
                     claimed.lockToken(),
