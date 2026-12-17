@@ -20,7 +20,8 @@ This roadmap distinguishes the current implementation from the target design. A 
 - Spring Web, Jakarta Validation, Spring Data JPA, Flyway migrations and PostgreSQL driver.
 - API supports creating a notification, retrieving by ID and retrieving notifications by status; channel defaults to EMAIL and may be set to SMS.
 - Notification persistence includes channel, lifecycle status, attempt count, retry time, sanitized error metadata, provider message ID, sent timestamp, and created/updated UTC instants.
-- Flyway V1/V2/V3 migrations support fresh databases, baseline/upgrade of the earlier Hibernate-created notification table, and durable idempotency records; Hibernate now uses `ddl-auto=validate`.
+- Flyway V1-V4 migrations support fresh databases, baseline/upgrade of the earlier Hibernate-created notification table, durable idempotency records and the transactional outbox; Hibernate now uses `ddl-auto=validate`.
+- Notification creation writes a versioned outbox event in the same PostgreSQL transaction. An optional AWS SDK SQS publisher claims events with `FOR UPDATE SKIP LOCKED` leases, propagates correlation/trace context, and retries failed sends; it is disabled until a queue URL is configured.
 - Notification creation supports PostgreSQL-backed idempotency keyed by scope/operation/key, SHA-256 payload fingerprints, 24-hour replay semantics, HTTP 409 on payload mismatch and atomic concurrency handling. Until authentication/tenancy (#12), the scope is explicitly single-tenant default.
 - PR #19 merged the durable lifecycle and migration foundation into `master` as `6de0e0e` after Java 21 Maven verification passed on the exact PR head, including PostgreSQL Testcontainers coverage for fresh schema, legacy upgrade, constraints and indexes.
 - Basic DTO/mapper/service/repository separation exists.
@@ -162,6 +163,7 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
 | Database-backed idempotency (#7) | PR #20 | **Merged** into `master` as `b26722e`; exact PR head passed Java 21 Maven CI and PostgreSQL replay/mismatch/concurrency/expiry tests | Complete |
+| Transactional outbox and SQS publisher (#8) | PR #21 | **Merged** into `master` as `9801678`; exact PR head passed Java 21 Maven CI, PostgreSQL atomicity/lease tests and LocalStack SQS send/recovery tests | Complete |
 | Transactional outbox and SQS publisher (#8) | `feat/transactional-outbox-sqs` | Implementation in progress; V4 outbox schema, atomic enqueue, lease-based publisher, AWS SDK SQS and LocalStack tests are being added; CI pending | Do not merge until atomicity, SQS send, failure recovery and lease reclaim pass |
 | Database-backed idempotency (#7) | `feat/database-idempotency` | Implementation in progress; V3 schema and API contract drafted, Java/PostgreSQL validation pending | Do not merge until replay, mismatch, concurrency and expiry behavior pass integration tests |
 
