@@ -2,6 +2,8 @@ package com.notification.controller;
 
 import com.notification.config.CorrelationFilter;
 import com.notification.config.TimeConfiguration;
+import com.notification.security.SecurityConfiguration;
+import com.notification.security.SecurityProblemWriter;
 import com.notification.dto.NotificationResponse;
 import com.notification.dto.PageResponse;
 import com.notification.exception.GlobalExceptionHandler;
@@ -30,7 +32,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(NotificationController.class)
-@Import({GlobalExceptionHandler.class, TimeConfiguration.class, CorrelationFilter.class})
+@Import({GlobalExceptionHandler.class, TimeConfiguration.class, CorrelationFilter.class,
+        SecurityConfiguration.class, SecurityProblemWriter.class})
 class NotificationControllerTest {
 
     @Autowired
