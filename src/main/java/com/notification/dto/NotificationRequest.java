@@ -7,6 +7,7 @@ public class NotificationRequest {
 
     @NotBlank
     private String recipient;
+
     @Size(max = 500)
     private String message;
 
@@ -24,13 +25,5 @@ public class NotificationRequest {
 
     public void setMessage(String message) {
         this.message = message;
-    }
-
-    @Override
-    public String toString() {
-        return "NotificationRequest{" +
-                "recipient='" + recipient + '\'' +
-                ", message='" + message + '\'' +
-                '}';
     }
 }
