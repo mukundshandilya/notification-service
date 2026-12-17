@@ -151,6 +151,32 @@ public class NotificationDeliveryRepository {
         return updated == 1;
     }
 
+
+    public boolean markDeadLettered(
+            Long notificationId,
+            UUID lockToken,
+            String errorCode,
+            String safeErrorDetail,
+            Instant updatedAt) {
+        int updated = jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'DEAD_LETTERED',
+                    next_attempt_at = NULL,
+                    updated_at = ?,
+                    last_error_code = ?,
+                    last_error_detail = ?,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ? AND status = 'PROCESSING' AND delivery_lock_token = ?
+                """,
+                Timestamp.from(updatedAt),
+                truncate(errorCode, 100),
+                truncate(safeErrorDetail, 1000),
+                notificationId,
+                lockToken);
+        return updated == 1;
+    }
+
     private String truncate(String value, int maxLength) {
         if (value == null) {
             return null;
