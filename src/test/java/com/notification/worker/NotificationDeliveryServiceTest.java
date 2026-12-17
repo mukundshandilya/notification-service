@@ -110,7 +110,7 @@ class NotificationDeliveryServiceTest {
                 new TransientProviderException("TEMPORARY_UNAVAILABLE", "Provider remains unavailable"));
         when(deadLetterService.markDeadLettered(
                 42L, finalAttempt.lockToken(), 3, "RETRY_EXHAUSTED",
-                "Transient provider failures exhausted the configured retry limit", NOW))
+                "Retry limit reached; last provider failure TEMPORARY_UNAVAILABLE: Provider remains unavailable", NOW))
                 .thenReturn(true);
 
         DeliveryProcessingResult result = service.processNotification(42L);
