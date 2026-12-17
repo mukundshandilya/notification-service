@@ -86,15 +86,16 @@ public class OutboxEventRepository {
 
         jdbcTemplate.update("""
                 INSERT INTO outbox_event (
-                    event_id, aggregate_type, notification_id, event_type, schema_version,
+                    event_id, aggregate_type, notification_id, tenant_id, event_type, schema_version,
                     payload, correlation_id, traceparent, status, attempt_count,
                     available_at, created_at
                 )
-                VALUES (?, 'Notification', ?, 'notification.created', 1,
+                VALUES (?, 'Notification', ?, ?, 'notification.created', 1,
                         ?::jsonb, ?, ?, 'PENDING', 0, ?, ?)
                 """,
                 eventId,
                 notification.getId(),
+                notification.getTenantId(),
                 payload,
                 correlationId,
                 traceparent,
@@ -128,6 +129,7 @@ public class OutboxEventRepository {
         return jdbcTemplate.update("""
                 WITH due AS (
                     SELECT n.id AS notification_id,
+                           n.tenant_id,
                            n.attempt_count AS event_sequence,
                            COALESCE(latest.correlation_id, gen_random_uuid()::text) AS correlation_id,
                            latest.traceparent
@@ -157,13 +159,14 @@ public class OutboxEventRepository {
                     FROM due
                 )
                 INSERT INTO outbox_event (
-                    event_id, aggregate_type, notification_id, event_type, event_sequence,
+                    event_id, aggregate_type, notification_id, tenant_id, event_type, event_sequence,
                     schema_version, payload, correlation_id, traceparent, status,
                     attempt_count, available_at, created_at
                 )
                 SELECT event_rows.event_id,
                        'Notification',
                        event_rows.notification_id,
+                       event_rows.tenant_id,
                        'notification.retry_scheduled',
                        event_rows.event_sequence,
                        1,
@@ -224,12 +227,14 @@ public class OutboxEventRepository {
 
         jdbcTemplate.update("""
                 INSERT INTO outbox_event (
-                    event_id, aggregate_type, notification_id, event_type, event_sequence,
+                    event_id, aggregate_type, notification_id, tenant_id, event_type, event_sequence,
                     schema_version, payload, correlation_id, traceparent, status,
                     attempt_count, available_at, created_at
                 )
-                VALUES (?, 'Notification', ?, 'notification.dead_lettered', ?,
-                        1, ?::jsonb, ?, ?, 'PENDING', 0, ?, ?)
+                SELECT ?, 'Notification', ?, notification.tenant_id, 'notification.dead_lettered', ?,
+                       1, ?::jsonb, ?, ?, 'PENDING', 0, ?, ?
+                FROM notification
+                WHERE notification.id = ?
                 """,
                 eventId,
                 notificationId,
@@ -238,7 +243,8 @@ public class OutboxEventRepository {
                 correlationId,
                 traceparent,
                 Timestamp.from(now),
-                Timestamp.from(now));
+                Timestamp.from(now),
+                notificationId);
     }
 
     public boolean markPublished(UUID eventId, UUID lockToken, Instant publishedAt) {
