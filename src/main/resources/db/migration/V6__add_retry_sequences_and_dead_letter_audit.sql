@@ -24,7 +24,7 @@ CREATE TABLE dead_letter_record (
     CONSTRAINT uq_dead_letter_sqs_message UNIQUE (sqs_message_id),
     CONSTRAINT ck_dead_letter_receive_count CHECK (receive_count >= 1),
     CONSTRAINT ck_dead_letter_status
-        CHECK (status IN ('OPEN', 'REPLAYING', 'REPLAYED', 'DISCARDED'))
+        CHECK (status IN ('OPEN', 'REPLAYING', 'REPLAYED'))
 );
 
 CREATE INDEX idx_dead_letter_open
@@ -41,7 +41,7 @@ CREATE TABLE dead_letter_audit (
     failure_code VARCHAR(100),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     completed_at TIMESTAMP WITH TIME ZONE,
-    CONSTRAINT ck_dead_letter_audit_action CHECK (action IN ('REPLAY', 'DISCARD')),
+    CONSTRAINT ck_dead_letter_audit_action CHECK (action = 'REPLAY'),
     CONSTRAINT ck_dead_letter_audit_result CHECK (result IN ('REQUESTED', 'SUCCESS', 'FAILED'))
 );
 
