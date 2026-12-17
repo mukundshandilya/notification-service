@@ -8,6 +8,10 @@ import com.notification.provider.FakeNotificationProvider;
 import com.notification.provider.NotificationDeliveryCommand;
 import com.notification.service.NotificationService;
 import com.notification.worker.NotificationDeliveryService;
+import com.notification.worker.DeadLetterCaptureService;
+import com.notification.worker.DeadLetterCaptureWorker;
+import com.notification.worker.DeadLetterRepository;
+import com.notification.worker.DeadLetterReplayService;
 import com.notification.worker.SqsNotificationWorker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +94,12 @@ class OutboxPublisherIntegrationTest {
 
     @SpyBean
     private FakeNotificationProvider fakeNotificationProvider;
+
+    @Autowired
+    private DeadLetterCaptureService deadLetterCaptureService;
+
+    @Autowired
+    private DeadLetterRepository deadLetterRepository;
 
     @SpyBean
     private OutboxEventRepository outboxRepositorySpy;
@@ -376,6 +386,37 @@ class OutboxPublisherIntegrationTest {
         assertThat(event.get("eventType").asText()).isEqualTo("notification.dead_lettered");
         assertThat(event.get("failureCode").asText()).isEqualTo("RETRY_EXHAUSTED");
         assertThat(event.get("notificationId").asLong()).isEqualTo(notification.getId());
+
+        DeadLetterCaptureWorker captureWorker = new DeadLetterCaptureWorker(
+                sqsClient, objectMapper, deadLetterCaptureService, deadLetterQueueUrl, 0);
+        captureWorker.processMessage(deadLetterMessage);
+        UUID deadLetterId = jdbcTemplate.queryForObject(
+                "SELECT id FROM dead_letter_record WHERE notification_id = ?",
+                UUID.class, notification.getId());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM dead_letter_record WHERE id = ?", String.class, deadLetterId))
+                .isEqualTo("OPEN");
+
+        DeadLetterReplayService replayService = new DeadLetterReplayService(
+                deadLetterRepository, sqsClient, objectMapper, Clock.systemUTC());
+        replayService.replay(deadLetterId, "on-call-operator", "INC-456", queueUrl);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM dead_letter_record WHERE id = ?", String.class, deadLetterId))
+                .isEqualTo("REPLAYED");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT result FROM dead_letter_audit WHERE dead_letter_id = ?",
+                String.class, deadLetterId)).isEqualTo("SUCCESS");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM notification WHERE id = ?", String.class, notification.getId()))
+                .isEqualTo("PENDING");
+
+        var replayedMessage = sqsClient.receiveMessage(receiveRequest -> receiveRequest
+                .queueUrl(queueUrl)
+                .maxNumberOfMessages(1)
+                .waitTimeSeconds(1)).messages().get(0);
+        assertThat(objectMapper.readTree(replayedMessage.body()).get("eventType").asText())
+                .isEqualTo("notification.retry_scheduled");
     }
 
     @Test
