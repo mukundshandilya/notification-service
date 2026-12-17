@@ -2,7 +2,7 @@
 
 A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
 
-> **Current maturity:** API, durable notification lifecycle, Flyway-managed persistence and automated tests/CI. Queue-based delivery, external provider integration, durable idempotency, retry/DLQ execution, authentication and production deployment remain planned. Queue-based delivery, external email/SMS provider integration, durable idempotency, retries/DLQ, authentication, and production deployment are planned—not yet implemented.
+> **Current maturity:** API, durable notification lifecycle, Flyway-managed persistence and automated tests/CI. Queue-based delivery, external provider integration, durable idempotency, retry/DLQ execution, authentication and production deployment remain planned—not yet implemented.
 
 ## What exists today
 
