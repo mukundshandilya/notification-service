@@ -5,10 +5,10 @@ import com.notification.dto.NotificationResponse;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 public class NotificationMapper {
-
 
     public static NotificationResponse toNotificationResponseDTO(Notification notification) {
         NotificationResponse notificationResponse = new NotificationResponse();
@@ -21,13 +21,14 @@ public class NotificationMapper {
     }
 
     public static Notification toNotificationModel(NotificationRequest notificationRequest) {
+        LocalDateTime now = LocalDateTime.now(Clock.systemUTC());
+
         Notification notification = new Notification();
         notification.setRecipient(notificationRequest.getRecipient());
         notification.setMessage(notificationRequest.getMessage());
-        notification.setCreatedAt(LocalDateTime.now());
-        notification.setUpdatedAt(LocalDateTime.now());
+        notification.setCreatedAt(now);
+        notification.setUpdatedAt(now);
         notification.setStatus(NotificationStatus.PENDING);
         return notification;
     }
-    
 }
