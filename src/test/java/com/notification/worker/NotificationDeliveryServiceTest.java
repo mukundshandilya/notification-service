@@ -43,12 +43,12 @@ class NotificationDeliveryServiceTest {
                 repository, List.of(provider), Clock.fixed(NOW, ZoneOffset.UTC));
         claimed = new ClaimedNotification(
                 42L, "user@example.com", "Hello", NotificationChannel.EMAIL, 1, UUID.randomUUID());
-        when(provider.supports(NotificationChannel.EMAIL)).thenReturn(true);
-        when(repository.claim(eq(42L), eq(NOW), any())).thenReturn(Optional.of(claimed));
     }
 
     @Test
     void persistsSentOutcomeAfterProviderAcceptance() {
+        stubClaim();
+        when(provider.supports(NotificationChannel.EMAIL)).thenReturn(true);
         when(provider.send(any())).thenReturn(
                 new ProviderDeliveryResult("FAKE", "provider-123", NOW));
         when(repository.markSent(42L, claimed.lockToken(), "provider-123", NOW)).thenReturn(true);
@@ -61,6 +61,8 @@ class NotificationDeliveryServiceTest {
 
     @Test
     void transientProviderFailureSchedulesRetry() {
+        stubClaim();
+        when(provider.supports(NotificationChannel.EMAIL)).thenReturn(true);
         when(provider.send(any())).thenThrow(
                 new TransientProviderException("TEMPORARY_UNAVAILABLE", "Provider temporarily unavailable"));
         when(repository.markRetryScheduled(
@@ -76,6 +78,8 @@ class NotificationDeliveryServiceTest {
 
     @Test
     void permanentProviderFailureMarksNotificationFailed() {
+        stubClaim();
+        when(provider.supports(NotificationChannel.EMAIL)).thenReturn(true);
         when(provider.send(any())).thenThrow(
                 new PermanentProviderException("INVALID_RECIPIENT", "Recipient was rejected"));
         when(repository.markFailed(
@@ -85,6 +89,10 @@ class NotificationDeliveryServiceTest {
         DeliveryProcessingResult result = service.processNotification(42L);
 
         assertThat(result.disposition()).isEqualTo(DeliveryDisposition.FAILED);
+    }
+
+    private void stubClaim() {
+        when(repository.claim(eq(42L), eq(NOW), any())).thenReturn(Optional.of(claimed));
     }
 
     @Test
