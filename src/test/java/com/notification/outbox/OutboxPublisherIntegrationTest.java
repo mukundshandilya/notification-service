@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notification.dto.NotificationRequest;
 import com.notification.model.Notification;
+import com.notification.provider.FakeNotificationProvider;
+import com.notification.provider.NotificationDeliveryCommand;
 import com.notification.service.NotificationService;
 import com.notification.worker.NotificationDeliveryService;
 import com.notification.worker.SqsNotificationWorker;
@@ -37,6 +39,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.sql.Timestamp;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -78,6 +87,9 @@ class OutboxPublisherIntegrationTest {
 
     @Autowired
     private NotificationDeliveryService notificationDeliveryService;
+
+    @Autowired
+    private FakeNotificationProvider fakeNotificationProvider;
 
     @SpyBean
     private OutboxEventRepository outboxRepositorySpy;
@@ -180,6 +192,85 @@ class OutboxPublisherIntegrationTest {
         var duplicateOutcome = notificationDeliveryService.processNotification(notification.getId());
         assertThat(duplicateOutcome.disposition()).isEqualTo(
                 com.notification.worker.DeliveryDisposition.ALREADY_TERMINAL);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM provider_delivery WHERE notification_id = ?",
+                Integer.class, notification.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentDuplicateDeliveryClaimsOnlyOneProviderAttempt() throws Exception {
+        var notification = notificationService.createNotification(request("worker-concurrent@example.com"));
+        int concurrency = 8;
+        CountDownLatch ready = new CountDownLatch(concurrency);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(concurrency);
+        try {
+            List<Future<com.notification.worker.DeliveryProcessingResult>> futures = new ArrayList<>();
+            for (int i = 0; i < concurrency; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Timed out waiting for concurrent delivery start");
+                    }
+                    return notificationDeliveryService.processNotification(notification.getId());
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<com.notification.worker.DeliveryProcessingResult> results = new ArrayList<>();
+            for (Future<com.notification.worker.DeliveryProcessingResult> future : futures) {
+                results.add(future.get(30, TimeUnit.SECONDS));
+            }
+
+            assertThat(results.stream().filter(result ->
+                    result.disposition() == com.notification.worker.DeliveryDisposition.SENT).count())
+                    .isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM provider_delivery WHERE notification_id = ?",
+                    Integer.class, notification.getId())).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT attempt_count FROM notification WHERE id = ?",
+                    Integer.class, notification.getId())).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void providerIdempotencyProtectsCrashAfterProviderAcceptance() {
+        var notification = notificationService.createNotification(request("worker-provider-crash@example.com"));
+        var command = new NotificationDeliveryCommand(
+                notification.getId(),
+                com.notification.model.NotificationChannel.EMAIL,
+                notification.getRecipient(),
+                notification.getMessage(),
+                "notification:" + notification.getId(),
+                1);
+        var firstAcceptance = fakeNotificationProvider.send(command);
+
+        UUID abandonedLockToken = UUID.randomUUID();
+        Instant expiredLease = Instant.now().minusSeconds(60);
+        jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'PROCESSING',
+                    attempt_count = 1,
+                    delivery_lock_token = ?,
+                    delivery_lease_until = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                abandonedLockToken,
+                Timestamp.from(expiredLease),
+                Timestamp.from(expiredLease),
+                notification.getId());
+
+        var recovered = notificationDeliveryService.processNotification(notification.getId());
+
+        assertThat(recovered.disposition()).isEqualTo(
+                com.notification.worker.DeliveryDisposition.SENT);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT provider_message_id FROM notification WHERE id = ?",
+                String.class, notification.getId())).isEqualTo(firstAcceptance.providerMessageId());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM provider_delivery WHERE notification_id = ?",
                 Integer.class, notification.getId())).isEqualTo(1);
