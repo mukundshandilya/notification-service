@@ -17,6 +17,8 @@
 
     <properties>
         <java.version>21</java.version>
+        <!-- 1.21.4 includes Docker API compatibility fixes for Docker Engine 29. -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>
