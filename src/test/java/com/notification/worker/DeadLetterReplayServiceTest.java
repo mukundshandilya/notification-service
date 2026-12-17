@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -31,6 +32,9 @@ class DeadLetterReplayServiceTest {
     private DeadLetterRepository repository;
 
     @Mock
+    private NotificationDeliveryRepository notificationRepository;
+
+    @Mock
     private SqsClient sqsClient;
 
     private DeadLetterReplayService service;
@@ -38,7 +42,8 @@ class DeadLetterReplayServiceTest {
     @BeforeEach
     void setUp() {
         service = new DeadLetterReplayService(
-                repository, sqsClient, Clock.fixed(NOW, ZoneOffset.UTC));
+                repository, notificationRepository, sqsClient, new ObjectMapper(),
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -55,7 +60,7 @@ class DeadLetterReplayServiceTest {
                 .thenReturn(new DeadLetterReplayRecord(RECORD_ID, "{\"eventType\":\"notification.created\"}", LOCK_TOKEN));
         when(repository.createReplayAudit(
                 RECORD_ID, "operator-1", "INC-123", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
-        when(repository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
+        when(notificationRepository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
         when(repository.completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW)).thenReturn(true);
 
         service.replay(RECORD_ID, "operator-1", "INC-123", "https://sqs/queue");
@@ -64,7 +69,7 @@ class DeadLetterReplayServiceTest {
         verify(sqsClient).sendMessage(requestCaptor.capture());
         assertThat(requestCaptor.getValue().queueUrl()).isEqualTo("https://sqs/queue");
         assertThat(requestCaptor.getValue().messageBody()).contains("notification.created");
-        verify(repository).resetDeadLetteredForReplay(42L, NOW);
+        verify(notificationRepository).resetDeadLetteredForReplay(42L, NOW);
         verify(repository).completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW);
     }
 
