@@ -26,14 +26,20 @@ public class NotificationDeliveryService {
     private final NotificationDeliveryRepository repository;
     private final List<NotificationProvider> providers;
     private final Clock clock;
+    private final RetryPolicy retryPolicy;
+    private final NotificationDeadLetterService deadLetterService;
 
     public NotificationDeliveryService(
             NotificationDeliveryRepository repository,
             List<NotificationProvider> providers,
-            Clock clock) {
+            Clock clock,
+            RetryPolicy retryPolicy,
+            NotificationDeadLetterService deadLetterService) {
         this.repository = repository;
         this.providers = providers;
         this.clock = clock;
+        this.retryPolicy = retryPolicy;
+        this.deadLetterService = deadLetterService;
     }
 
     public DeliveryProcessingResult processNotification(Long notificationId) {
@@ -106,7 +112,23 @@ public class NotificationDeliveryService {
             String errorCode,
             String safeDetail) {
         Instant now = clock.instant();
-        Duration delay = retryDelay(notification.attemptCount());
+        if (retryPolicy.isExhausted(notification.attemptCount())) {
+            boolean deadLettered = deadLetterService.markDeadLettered(
+                    notification.id(),
+                    notification.lockToken(),
+                    notification.attemptCount(),
+                    "RETRY_EXHAUSTED",
+                    "Transient provider failures exhausted the configured retry limit",
+                    now);
+            if (!deadLettered) {
+                throw new IllegalStateException("Notification delivery claim was lost before dead-letter persistence");
+            }
+            log.warn("Notification delivery exhausted retries; notificationId={}, attempts={}",
+                    notification.id(), notification.attemptCount());
+            return new DeliveryProcessingResult(DeliveryDisposition.DEAD_LETTERED, 0);
+        }
+
+        Duration delay = retryPolicy.delayForAttempt(notification.attemptCount());
         boolean scheduled = repository.markRetryScheduled(
                 notification.id(),
                 notification.lockToken(),
@@ -117,8 +139,10 @@ public class NotificationDeliveryService {
         if (!scheduled) {
             throw new IllegalStateException("Notification delivery claim was lost before retry persistence");
         }
+        log.warn("Notification delivery retry scheduled; notificationId={}, attempt={}, delayMs={}",
+                notification.id(), notification.attemptCount(), delay.toMillis());
         return new DeliveryProcessingResult(
-                DeliveryDisposition.RETRY_SCHEDULED, Math.max(1, delay.toSeconds()));
+                DeliveryDisposition.RETRY_SCHEDULED, Math.max(1, (long) Math.ceil(delay.toMillis() / 1000.0)));
     }
 
     private DeliveryProcessingResult classifyCurrentState(Long notificationId, Instant now) {
@@ -148,8 +172,4 @@ public class NotificationDeliveryService {
                 .orElseGet(() -> new DeliveryProcessingResult(DeliveryDisposition.NOT_FOUND, 30));
     }
 
-    private Duration retryDelay(int attemptCount) {
-        int shift = Math.min(Math.max(attemptCount - 1, 0), 5);
-        return Duration.ofSeconds(Math.min(30L << shift, 600L));
-    }
 }
