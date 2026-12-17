@@ -10,6 +10,7 @@ import com.notification.mapper.NotificationMapper;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
 import com.notification.repository.NotificationRepository;
+import com.notification.outbox.OutboxEventRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -58,16 +59,19 @@ public class NotificationService {
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
     private final NotificationRequestHasher requestHasher;
+    private final OutboxEventRepository outboxEventRepository;
 
     public NotificationService(
             NotificationRepository repository,
             JdbcTemplate jdbcTemplate,
             Clock clock,
-            NotificationRequestHasher requestHasher) {
+            NotificationRequestHasher requestHasher,
+            OutboxEventRepository outboxEventRepository) {
         this.repository = repository;
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
         this.requestHasher = requestHasher;
+        this.outboxEventRepository = outboxEventRepository;
     }
 
     @Transactional
@@ -82,6 +86,7 @@ public class NotificationService {
         Notification candidate = persistNotification(request);
 
         if (normalizedKey == null) {
+            outboxEventRepository.enqueueNotificationCreated(candidate);
             return new NotificationCreationResult(
                     NotificationMapper.toNotificationResponseDTO(candidate), false, false);
         }
@@ -100,6 +105,7 @@ public class NotificationService {
                 Timestamp.from(now.plus(IDEMPOTENCY_RETENTION)));
 
         if (!claimedNotificationIds.isEmpty()) {
+            outboxEventRepository.enqueueNotificationCreated(candidate);
             return new NotificationCreationResult(
                     NotificationMapper.toNotificationResponseDTO(candidate), false, true);
         }
