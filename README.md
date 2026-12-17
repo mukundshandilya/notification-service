@@ -130,7 +130,7 @@ Keep credentials in local environment configuration or a secret manager. Do not 
 ./mvnw spring-boot:run
 ```
 
-The service starts using the configured PostgreSQL connection. Flyway applies versioned migrations on startup; Hibernate validates the resulting schema and does not mutate it. Existing databases created by the earlier Hibernate-managed schema are baselined at version 1 and upgraded by the next migration. Back up existing data before applying schema changes.
+The service starts using the configured PostgreSQL connection. Flyway applies versioned migrations on startup; Hibernate validates the resulting schema and does not mutate it. Existing databases created by the earlier Hibernate-managed schema are baselined at version 0; the idempotent initial migration preserves or creates the notification table before the upgrade migration runs. Back up existing data before applying schema changes.
 
 ## Testing and verification
 
