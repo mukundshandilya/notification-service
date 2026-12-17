@@ -63,7 +63,7 @@ public class DeadLetterCaptureWorker {
                 .waitTimeSeconds(waitTimeSeconds)
                 .visibilityTimeout(60)
                 .messageAttributeNames("All")
-                .systemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
+                .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
                 .build());
         int captured = 0;
         for (Message message : response.messages()) {
