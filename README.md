@@ -1,5 +1,7 @@
 # Notification Service
 
+[![Java CI](https://github.com/mukundshandilya/notification-service/actions/workflows/java-ci.yml/badge.svg?branch=master)](https://github.com/mukundshandilya/notification-service/actions/workflows/java-ci.yml)
+
 A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
 
 > **Current maturity:** API with bounded pagination and Problem Details errors, payload-minimized responses, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox, optional AWS SQS publisher/worker, database-driven retries and audited DLQ operations with automated tests/CI. A real email/SMS provider, authentication and production deployment remain planned.
