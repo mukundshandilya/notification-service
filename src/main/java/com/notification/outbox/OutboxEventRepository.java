@@ -39,6 +39,7 @@ public class OutboxEventRepository {
             FROM claimable
             WHERE event.event_id = claimable.event_id
             RETURNING event.event_id,
+                      event.event_type,
                       event.payload::text AS payload,
                       event.correlation_id,
                       event.attempt_count,
@@ -109,6 +110,7 @@ public class OutboxEventRepository {
                 CLAIM_BATCH_SQL,
                 (resultSet, rowNumber) -> new ClaimedOutboxEvent(
                         resultSet.getObject("event_id", UUID.class),
+                        resultSet.getString("event_type"),
                         resultSet.getString("payload"),
                         resultSet.getString("correlation_id"),
                         resultSet.getInt("attempt_count"),
