@@ -30,11 +30,12 @@ public class DeadLetterRepository {
             Instant now) {
         List<UUID> ids = jdbcTemplate.query("""
                 INSERT INTO dead_letter_record (
-                    id, sqs_message_id, event_id, notification_id, receive_count,
+                    id, sqs_message_id, event_id, notification_id, tenant_id, receive_count,
                     correlation_id, failure_code, payload_hash, raw_payload,
                     status, created_at, last_received_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+                VALUES (?, ?, ?, ?, (SELECT tenant_id FROM notification WHERE id = ?),
+                        ?, ?, ?, ?, ?, 'OPEN', ?, ?)
                 ON CONFLICT (sqs_message_id)
                 DO UPDATE SET
                     receive_count = GREATEST(dead_letter_record.receive_count, EXCLUDED.receive_count),
@@ -49,6 +50,7 @@ public class DeadLetterRepository {
                 UUID.randomUUID(),
                 sqsMessageId,
                 eventId,
+                notificationId,
                 notificationId,
                 Math.max(1, receiveCount),
                 correlationId,
