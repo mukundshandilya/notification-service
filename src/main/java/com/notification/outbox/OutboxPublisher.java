@@ -28,6 +28,9 @@ public class OutboxPublisher {
     private final SqsClient sqsClient;
     private final Clock clock;
     private final String queueUrl;
+
+    @Value("${notification.outbox.dlq-queue-url:}")
+    private String deadLetterQueueUrl;
     private final Duration leaseDuration;
     private final int batchSize;
 
@@ -63,8 +66,15 @@ public class OutboxPublisher {
 
         for (ClaimedOutboxEvent event : events) {
             try {
+                String targetQueueUrl = "notification.dead_lettered".equals(event.eventType())
+                        ? deadLetterQueueUrl
+                        : queueUrl;
+                if (targetQueueUrl == null || targetQueueUrl.isBlank()) {
+                    throw new IllegalStateException(
+                            "SQS dead-letter queue URL must be configured to publish exhausted notifications");
+                }
                 sqsClient.sendMessage(SendMessageRequest.builder()
-                        .queueUrl(queueUrl)
+                        .queueUrl(targetQueueUrl)
                         .messageBody(event.payload())
                         .messageAttributes(Map.of(
                                 "eventId", stringAttribute(event.eventId().toString()),
