@@ -8,8 +8,6 @@ import java.time.Instant;
 public class NotificationResponse {
 
     private Long id;
-    private String recipient;
-    private String message;
     private NotificationStatus status;
     private NotificationChannel channel;
     private Instant createdAt;
@@ -19,10 +17,6 @@ public class NotificationResponse {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
-    public String getRecipient() { return recipient; }
-    public void setRecipient(String recipient) { this.recipient = recipient; }
-    public String getMessage() { return message; }
-    public void setMessage(String message) { this.message = message; }
     public NotificationStatus getStatus() { return status; }
     public void setStatus(NotificationStatus status) { this.status = status; }
     public NotificationChannel getChannel() { return channel; }
