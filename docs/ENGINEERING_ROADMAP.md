@@ -18,8 +18,10 @@ This roadmap distinguishes the current implementation from the target design. A 
 
 - Java 21, Spring Boot 3.5.0, Maven.
 - Spring Web, Jakarta Validation, Spring Data JPA, Flyway migrations and PostgreSQL driver.
-- API supports creating a notification, retrieving by ID and retrieving notifications by status.
-- The current `master` baseline still has the legacy recipient/message/status (`PENDING/SENT/FAILED`) model and Hibernate `ddl-auto=update`; Issue #6 is being implemented on `feat/durable-notification-lifecycle` to replace that with Flyway-managed lifecycle state.
+- API supports creating a notification, retrieving by ID and retrieving notifications by status; channel defaults to EMAIL and may be set to SMS.
+- Notification persistence includes channel, lifecycle status, attempt count, retry time, sanitized error metadata, provider message ID, sent timestamp, and created/updated UTC instants.
+- Flyway V1/V2 migrations support fresh databases and baseline/upgrade of the earlier Hibernate-created notification table; Hibernate now uses `ddl-auto=validate`.
+- PR #19 merged the durable lifecycle and migration foundation into `master` as `6de0e0e` after Java 21 Maven verification passed on the exact PR head, including PostgreSQL Testcontainers coverage for fresh schema, legacy upgrade, constraints and indexes.
 - Basic DTO/mapper/service/repository separation exists.
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
@@ -157,6 +159,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 |---|---|---|---|
 | Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
-| Durable lifecycle and migrations (#6) | `feat/durable-notification-lifecycle` | Implementation in progress; Flyway migrations, UTC `Instant`, lifecycle transitions and PostgreSQL tests are being added; CI validation pending | Do not merge until fresh-schema and upgrade behavior plus all tests pass |
+| Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
