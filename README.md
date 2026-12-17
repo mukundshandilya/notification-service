@@ -138,6 +138,13 @@ The application reads the following settings:
 | `AWS_REGION` | No | `us-east-1` |
 | `AWS_SQS_ENDPOINT` | No | Empty (set for a local SQS-compatible endpoint) |
 | `SQS_QUEUE_URL` | Required only when publisher or worker is enabled | Empty |
+| `SQS_DLQ_QUEUE_URL` | Required for exhausted-delivery DLQ publishing/capture | Empty |
+| `NOTIFICATION_DLQ_CAPTURE_ENABLED` | No | `false` |
+| `MAX_RETRY_ATTEMPTS` | No | `3` |
+| `RETRY_BASE_DELAY_MS` | No | `1000` |
+| `RETRY_MAX_DELAY_MS` | No | `30000` |
+| `RETRY_JITTER_ENABLED` | No | `true` |
+| `RETRY_SCHEDULER_DELAY_MS` | No | `1000` |
 | `OUTBOX_PUBLISHER_ENABLED` | No | `false` |
 | `NOTIFICATION_WORKER_ENABLED` | No | `false` |
 | `NOTIFICATION_WORKER_CONCURRENCY` | No | `4` |
@@ -220,7 +227,7 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 9. Metrics, tracing, health checks and runbooks.
 10. Containerization and deployment pipeline.
 
-The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md).
+The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md). Retry ownership, SQS redrive, DLQ diagnosis and audited replay steps are documented in the [Retry and DLQ Runbook](docs/RETRY_AND_DLQ_RUNBOOK.md).
 
 Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
 
