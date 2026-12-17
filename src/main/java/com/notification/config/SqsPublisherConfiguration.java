@@ -1,7 +1,7 @@
 package com.notification.config;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -13,7 +13,7 @@ import java.net.URI;
 
 @Configuration
 @EnableScheduling
-@ConditionalOnProperty(name = "notification.outbox.publisher.enabled", havingValue = "true")
+@ConditionalOnExpression("'\u0024{notification.outbox.publisher.enabled:false}' == 'true' or '\u0024{notification.worker.enabled:false}' == 'true'")
 public class SqsPublisherConfiguration {
 
     @Bean(destroyMethod = "close")
