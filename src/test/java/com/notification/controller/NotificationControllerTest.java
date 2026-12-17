@@ -8,6 +8,7 @@ import com.notification.exception.GlobalExceptionHandler;
 import com.notification.exception.IdempotencyConflictException;
 import com.notification.exception.InvalidIdempotencyKeyException;
 import com.notification.exception.NotificationNotFoundException;
+import com.notification.exception.NotificationInsertException;
 import com.notification.model.NotificationChannel;
 import com.notification.model.NotificationStatus;
 import com.notification.service.NotificationCreationResult;
@@ -228,6 +229,31 @@ class NotificationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors.size").exists());
+    }
+
+    @Test
+    void persistenceFailureUsesSafeServerProblemDetails() throws Exception {
+        when(notificationService.createNotification(any(), isNull()))
+                .thenThrow(new NotificationInsertException("database internal details"));
+
+        mockMvc.perform(post("/notifications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"recipient":"user@example.com","message":"Hello"}
+                                """))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_PERSISTENCE_FAILED"))
+                .andExpect(jsonPath("$.detail").value("The notification could not be persisted."))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("database internal details"))));
+    }
+
+    @Test
+    void missingStatusParameterUsesStableProblemDetails() throws Exception {
+        mockMvc.perform(get("/notifications/status"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MISSING_PARAMETER"))
+                .andExpect(jsonPath("$.errors.status").exists());
     }
 
     @Test
