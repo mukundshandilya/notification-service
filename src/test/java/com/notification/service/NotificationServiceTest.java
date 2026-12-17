@@ -9,10 +9,14 @@ import com.notification.repository.NotificationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,23 +28,25 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
 
+    private static final Instant FIXED_INSTANT = Instant.parse("2026-12-17T10:00:00Z");
+
     @Mock
     private NotificationRepository repository;
 
-    @InjectMocks
     private NotificationService service;
 
     private Notification notification;
 
     @BeforeEach
     void setUp() {
+        service = new NotificationService(repository, Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC));
         notification = new Notification("user@example.com", "Hello", null, null);
         notification.setId(42L);
         notification.setStatus(NotificationStatus.PENDING);
     }
 
     @Test
-    void createNotificationPersistsAndReturnsPendingNotification() {
+    void createNotificationPersistsAndReturnsPendingNotificationWithUtcTimestamps() {
         when(repository.save(any(Notification.class))).thenReturn(notification);
 
         NotificationRequest request = new NotificationRequest();
@@ -49,9 +55,13 @@ class NotificationServiceTest {
 
         NotificationResponse response = service.createNotification(request);
 
+        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
+        verify(repository).save(captor.capture());
+        assertThat(captor.getValue().getCreatedAt())
+                .isEqualTo(LocalDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC));
+        assertThat(captor.getValue().getUpdatedAt()).isEqualTo(captor.getValue().getCreatedAt());
         assertThat(response.getId()).isEqualTo(42L);
         assertThat(response.getStatus()).isEqualTo(NotificationStatus.PENDING);
-        verify(repository).save(any(Notification.class));
     }
 
     @Test

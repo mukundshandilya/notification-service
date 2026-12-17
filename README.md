@@ -1,3 +1,181 @@
 # Notification Service
 
-A backend system for handling asynchronous notifications (email-based), designed with reliability and scalability in mind.
+A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
+
+> **Current maturity:** API and persistence foundation with automated tests and CI. Queue-based delivery, external email/SMS provider integration, durable idempotency, retries/DLQ, authentication, and production deployment are planned—not yet implemented.
+
+## What exists today
+
+- Java 21, Spring Boot 3.5 and Maven.
+- REST endpoints to create a notification, retrieve one by ID, and query notifications by status.
+- PostgreSQL persistence using Spring Data JPA.
+- Request validation and centralized exception handling.
+- Request correlation through the `requestId` response header and logging MDC.
+- Database credentials supplied through environment variables rather than committed source configuration.
+- Logging designed to avoid writing notification message bodies and recipient details.
+- Automated test foundation: JUnit 5, Mockito, AssertJ, Spring Boot Test/MockMvc and PostgreSQL Testcontainers.
+- GitHub Actions Maven verification workflow.
+
+The current implementation persists notification records; it does **not** yet send email/SMS messages through a provider or publish/consume SQS messages.
+
+## Technology stack
+
+| Area | Technology |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 3.5 |
+| API | Spring Web, Jakarta Bean Validation |
+| Persistence | Spring Data JPA, Hibernate |
+| Database | PostgreSQL |
+| Build | Maven |
+| Unit and web tests | JUnit 5, Mockito, AssertJ, MockMvc |
+| Database integration tests | Testcontainers PostgreSQL |
+| CI | GitHub Actions |
+
+## Architecture (current)
+
+```text
+Client
+  |
+  v
+Spring Boot REST API
+  |-- request validation
+  |-- request correlation / safe logging
+  |-- controller and service layers
+  |
+  v
+Spring Data JPA
+  |
+  v
+PostgreSQL
+```
+
+The target architecture adds a transactional outbox, AWS SQS, an idempotent worker, provider adapters, retry/DLQ handling, tenant controls and operational telemetry. Those components will be introduced and documented as they become implemented and tested. See the [engineering roadmap](docs/ENGINEERING_ROADMAP.md).
+
+## API
+
+Base path: `/notifications`
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/notifications` | Create a notification record |
+| `GET` | `/notifications/{id}` | Retrieve a notification by ID |
+| `GET` | `/notifications/status?status=PENDING` | Retrieve notifications by status |
+
+The status query accepts the current `NotificationStatus` enum values: `PENDING`, `SENT`, and `FAILED`.
+
+### Create notification example
+
+```http
+POST /notifications
+Content-Type: application/json
+```
+
+```json
+{
+  "recipient": "user@example.com",
+  "message": "Your notification message"
+}
+```
+
+The API returns the persisted notification representation. This endpoint currently creates a database record; it does not imply that an email or SMS has been delivered.
+
+## Prerequisites
+
+- JDK 21
+- Docker (required for PostgreSQL Testcontainers integration tests)
+- PostgreSQL for running the application locally
+- Maven Wrapper included in the repository
+
+## Local development
+
+### 1. Start PostgreSQL
+
+Create a local database (the default connection URL expects a database named `mydb`) and a local development user with appropriate privileges.
+
+### 2. Configure environment variables
+
+The application reads the following settings:
+
+| Variable | Required | Default |
+|---|---|---|
+| `DB_URL` | No | `jdbc:postgresql://localhost:5432/mydb` |
+| `DB_USERNAME` | No | `dev` |
+| `DB_PASSWORD` | Yes | No default |
+
+PowerShell:
+
+```powershell
+$env:DB_URL = "jdbc:postgresql://localhost:5432/mydb"
+$env:DB_USERNAME = "dev"
+$env:DB_PASSWORD = "<your-local-database-password>"
+./mvnw spring-boot:run
+```
+
+Bash:
+
+```bash
+export DB_URL="jdbc:postgresql://localhost:5432/mydb"
+export DB_USERNAME="dev"
+export DB_PASSWORD="<your-local-database-password>"
+./mvnw spring-boot:run
+```
+
+Keep credentials in local environment configuration or a secret manager. Do not commit passwords, production secrets, or local environment files. If a credential was ever used against a shared or reachable database, rotate it at the database; removing it from the current source file does not remove it from Git history.
+
+### 3. Run the application
+
+```bash
+./mvnw spring-boot:run
+```
+
+The service starts using the configured PostgreSQL connection.
+
+## Testing and verification
+
+Run the complete Maven verification lifecycle:
+
+```bash
+./mvnw verify
+```
+
+The test foundation includes:
+
+- **Unit tests:** JUnit 5, Mockito and AssertJ for isolated business logic.
+- **Web/API tests:** Spring Boot Test and MockMvc for HTTP behavior and validation.
+- **Persistence integration tests:** PostgreSQL Testcontainers for database-backed behavior.
+- **CI:** GitHub Actions runs Maven verification on relevant branch and pull-request changes.
+
+Docker must be available for tests that start PostgreSQL through Testcontainers. A successful local test run should be followed by checking the CI result for the exact commit under review.
+
+## Reliability and security principles
+
+- PostgreSQL is the durable source of truth for notification records.
+- Do not log message bodies, credentials, or unnecessary recipient PII.
+- Keep database credentials outside source control.
+- Correlate requests with a validated request ID and clear diagnostic context after each request.
+- Generate persisted timestamps from an injected `Clock` configured to UTC; tests use a fixed clock to verify deterministic timestamp behavior.
+- Prefer database constraints and transactions over in-memory correctness mechanisms.
+- Treat queue delivery as at-least-once when asynchronous processing is introduced; consumers must tolerate duplicates.
+- Do not claim exactly-once delivery to an external provider.
+
+## Roadmap
+
+The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) and the repository's GitHub issues.
+
+1. Secure configuration, safe logging and request correlation.
+2. Test framework and required CI.
+3. Durable notification lifecycle and database migrations.
+4. Database-backed idempotent API creation.
+5. Transactional outbox and SQS publishing.
+6. Idempotent worker and provider abstraction.
+7. Retry policy, redrive and DLQ recovery.
+8. Pagination, authentication, tenancy and usage controls.
+9. Metrics, tracing, health checks and runbooks.
+10. Containerization and deployment pipeline.
+
+Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
+
+## Contributing
+
+Keep changes focused, add tests for success and failure paths, update this README and the engineering roadmap when behavior or setup changes, and ensure `./mvnw verify` passes before proposing a merge.

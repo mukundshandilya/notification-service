@@ -24,8 +24,8 @@ This roadmap distinguishes the current implementation from the target design. A 
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
 - Current master is a synchronous persistence/API foundation. It does not currently demonstrate a working SQS producer/consumer, email provider delivery, transactional outbox, durable idempotency or retry/DLQ flow.
-- The existing AppTest was a placeholder and did not verify behavior. A test-framework baseline is being introduced on `chore/test-framework-baseline`; it is not considered merged or validated until its pull request CI passes.
-- The current GitHub Actions workflow on master is Slack notification only; a Java CI workflow is proposed on the test-framework branch.
+- The original placeholder AppTest has been replaced by a JUnit 5 test foundation with service unit tests, MockMvc tests, PostgreSQL Testcontainers tests and Java 21 Maven CI. PR #16 was merged into `master` on 2026-12-17 as commit `86a7767`; the master Java CI run passed.
+- PR #18 (`feat/security-config-logging-master`) is the clean master-based integration for environment-backed database configuration, safer logging, correlation ID validation and filter tests. PR #17 was closed as superseded and must not be merged. PR #18 remains Draft pending injected UTC clock coverage, credential-use confirmation/rotation where required, and final CI.
 
 ## Test strategy
 
@@ -149,3 +149,13 @@ For each major feature, capture:
 6. A concise explanation suitable for a senior backend/system-design interview.
 
 The objective is not to maximize tool count or microservice count. It is to demonstrate correctness, reliability and engineering judgment.
+
+
+## Active delivery status (2026-12-17)
+
+| Work item | Branch / PR | Current state | Exit criteria |
+|---|---|---|---|
+| Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
+| Security/config/logging (#4) | `feat/security-config-logging-master` / #18 | Clean master-based PR; initial Java CI passed on `68620dc`; follow-up injected-clock and roadmap corrections are in progress | Verify injected UTC clock behavior and tests; confirm/rotate any shared database credential; final CI on latest head |
+
+PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
