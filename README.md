@@ -154,7 +154,7 @@ Docker must be available for tests that start PostgreSQL through Testcontainers.
 - Do not log message bodies, credentials, or unnecessary recipient PII.
 - Keep database credentials outside source control.
 - Correlate requests with a validated request ID and clear diagnostic context after each request.
-- Use UTC time semantics and injectable clocks as the design evolves.
+- Generate persisted timestamps from an injected `Clock` configured to UTC; tests use a fixed clock to verify deterministic timestamp behavior.
 - Prefer database constraints and transactions over in-memory correctness mechanisms.
 - Treat queue delivery as at-least-once when asynchronous processing is introduced; consumers must tolerate duplicates.
 - Do not claim exactly-once delivery to an external provider.
