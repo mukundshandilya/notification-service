@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -84,6 +85,41 @@ public class GlobalExceptionHandler {
                 "The notification could not be persisted.",
                 request,
                 null);
+    }
+
+
+    @ExceptionHandler(TenantAccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleTenantAccessDenied(
+            TenantAccessDeniedException exception, HttpServletRequest request) {
+        return problem(
+                HttpStatus.FORBIDDEN,
+                "TENANT_ACCESS_DENIED",
+                "Tenant access denied",
+                "The authenticated tenant is unknown, inactive or missing a valid tenant identity.",
+                request,
+                null);
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ProblemDetail> handleRateLimitExceeded(
+            RateLimitExceededException exception, HttpServletRequest request) {
+        return problemWithRetryAfter(
+                "RATE_LIMIT_EXCEEDED",
+                "Tenant rate limit exceeded",
+                "The tenant request rate limit has been reached.",
+                exception.getRetryAfterSeconds(),
+                request);
+    }
+
+    @ExceptionHandler(DailyQuotaExceededException.class)
+    public ResponseEntity<ProblemDetail> handleDailyQuotaExceeded(
+            DailyQuotaExceededException exception, HttpServletRequest request) {
+        return problemWithRetryAfter(
+                "DAILY_QUOTA_EXCEEDED",
+                "Daily notification quota exceeded",
+                "The tenant daily notification quota has been reached.",
+                exception.getRetryAfterSeconds(),
+                request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -197,6 +233,21 @@ public class GlobalExceptionHandler {
                 "An unexpected error occurred.",
                 request,
                 null);
+    }
+
+
+    private ResponseEntity<ProblemDetail> problemWithRetryAfter(
+            String code,
+            String title,
+            String detail,
+            long retryAfterSeconds,
+            HttpServletRequest request) {
+        ResponseEntity<ProblemDetail> response = problem(
+                HttpStatus.TOO_MANY_REQUESTS, code, title, detail, request, null);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1, retryAfterSeconds)))
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(response.getBody());
     }
 
     private ResponseEntity<ProblemDetail> problem(
