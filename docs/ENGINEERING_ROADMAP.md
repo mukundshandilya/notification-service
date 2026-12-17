@@ -167,7 +167,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Idempotent SQS consumer and provider adapter (#9) | PR #22 | **Merged** into `master` as `742180e`; exact PR head passed Java 21 Maven CI, 50 tests, PostgreSQL delivery claims and LocalStack end-to-end worker/fake-provider tests | Complete |
 | Retry policy, retry scheduler, SQS redrive, DLQ capture and audited replay (#10) | PR #23 | **Merged** into `master` as `47e4196`; exact PR head passed Java 21 Maven CI, 66 tests, PostgreSQL V1-V7 and LocalStack retry/redrive/capture/replay tests | Complete |
 | Pagination and stable API errors (#11) | PR #24 | **Merged** into `master` as `7f98229`; exact PR head passed Java 21 Maven CI with 77 tests, PostgreSQL V1-V8 pagination/index tests and MockMvc Problem Details/privacy coverage | Complete |
-
 | Authentication, tenant isolation and usage controls (#12) | Issue #12 | Planned | Authentication, tenant scoping, quotas and rate limits |
 | Metrics, tracing, health and runbooks (#13) | Issue #13 | Planned; Issue #10 adds a focused retry/DLQ runbook | Metrics, traces, health checks and operational documentation |
 | Containerization and deployment pipeline (#14) | Issue #14 | Planned | Reproducible container and verified deployment pipeline |
