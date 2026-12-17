@@ -2,6 +2,10 @@ package com.notification.repository;
 
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
+import com.notification.dto.NotificationRequest;
+import com.notification.exception.IdempotencyConflictException;
+import com.notification.service.NotificationCreationResult;
+import com.notification.service.NotificationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +27,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,6 +59,90 @@ class NotificationRepositoryIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private NotificationService notificationService;
+
+    @Test
+    void sameKeyAndSamePayloadReturnsOriginalNotification() {
+        NotificationRequest request = request("idempotent-same@example.com", "same payload");
+        NotificationCreationResult first = notificationService.createNotification(request, "same-key-001");
+        NotificationCreationResult replay = notificationService.createNotification(request, "same-key-001");
+
+        assertThat(first.replayed()).isFalse();
+        assertThat(replay.replayed()).isTrue();
+        assertThat(replay.response().getId()).isEqualTo(first.response().getId());
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, request.getRecipient())).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record WHERE idempotency_key = ?", Integer.class, "same-key-001")).isEqualTo(1);
+    }
+
+    @Test
+    void sameKeyWithDifferentPayloadReturnsConflictWithoutCreatingDuplicate() {
+        NotificationRequest firstRequest = request("idempotent-conflict@example.com", "original payload");
+        notificationService.createNotification(firstRequest, "conflict-key-001");
+        NotificationRequest differentRequest = request("idempotent-conflict@example.com", "changed payload");
+
+        assertThatThrownBy(() -> notificationService.createNotification(differentRequest, "conflict-key-001"))
+                .isInstanceOf(IdempotencyConflictException.class);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, firstRequest.getRecipient())).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentSameKeyRequestsCreateExactlyOneNotification() throws Exception {
+        int requestCount = 8;
+        NotificationRequest request = request("idempotent-concurrent@example.com", "concurrent payload");
+        CountDownLatch ready = new CountDownLatch(requestCount);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(requestCount);
+        try {
+            List<Future<NotificationCreationResult>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < requestCount; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Timed out waiting for concurrent start");
+                    }
+                    return notificationService.createNotification(request, "concurrent-key-001");
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<NotificationCreationResult> results = new java.util.ArrayList<>();
+            for (Future<NotificationCreationResult> future : futures) {
+                results.add(future.get(30, TimeUnit.SECONDS));
+            }
+            Set<Long> notificationIds = results.stream()
+                    .map(result -> result.response().getId())
+                    .collect(Collectors.toSet());
+            assertThat(notificationIds).hasSize(1);
+            assertThat(results.stream().filter(result -> !result.replayed()).count()).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, request.getRecipient())).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record WHERE idempotency_key = ?", Integer.class, "concurrent-key-001")).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void expiredKeyCanBeReusedAsANewOperation() {
+        NotificationRequest firstRequest = request("idempotent-expired@example.com", "first payload");
+        NotificationCreationResult first = notificationService.createNotification(firstRequest, "expired-key-001");
+        jdbcTemplate.update("UPDATE idempotency_record SET expires_at = ? WHERE idempotency_key = ?",
+                Timestamp.from(Instant.now().minusSeconds(60)), "expired-key-001");
+        NotificationRequest nextRequest = request("idempotent-expired@example.com", "second payload");
+
+        NotificationCreationResult second = notificationService.createNotification(nextRequest, "expired-key-001");
+
+        assertThat(second.replayed()).isFalse();
+        assertThat(second.response().getId()).isNotEqualTo(first.response().getId());
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, firstRequest.getRecipient())).isEqualTo(2);
+    }
+
+    private NotificationRequest request(String recipient, String message) {
+        NotificationRequest request = new NotificationRequest();
+        request.setRecipient(recipient);
+        request.setMessage(message);
+        return request;
+    }
     @Test
     void savesAndLoadsNotificationFromMigratedPostgresSchema() {
         Instant now = Instant.parse("2026-12-17T10:00:00Z");
