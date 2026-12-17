@@ -55,6 +55,7 @@ class DeadLetterReplayServiceTest {
                 .thenReturn(new DeadLetterReplayRecord(RECORD_ID, "{\"eventType\":\"notification.created\"}", LOCK_TOKEN));
         when(repository.createReplayAudit(
                 RECORD_ID, "operator-1", "INC-123", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
+        when(repository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
         when(repository.completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW)).thenReturn(true);
 
         service.replay(RECORD_ID, "operator-1", "INC-123", "https://sqs/queue");
@@ -63,15 +64,17 @@ class DeadLetterReplayServiceTest {
         verify(sqsClient).sendMessage(requestCaptor.capture());
         assertThat(requestCaptor.getValue().queueUrl()).isEqualTo("https://sqs/queue");
         assertThat(requestCaptor.getValue().messageBody()).contains("notification.created");
+        verify(repository).resetDeadLetteredForReplay(42L, NOW);
         verify(repository).completeReplay(RECORD_ID, LOCK_TOKEN, AUDIT_ID, NOW);
     }
 
     @Test
     void failedSendReopensRecordAndMarksAuditFailed() {
         when(repository.claimForReplay(eq(RECORD_ID), eq(NOW), any()))
-                .thenReturn(new DeadLetterReplayRecord(RECORD_ID, "{}", LOCK_TOKEN));
+                .thenReturn(new DeadLetterReplayRecord(RECORD_ID, 42L, "{}", LOCK_TOKEN));
         when(repository.createReplayAudit(
                 RECORD_ID, "operator-1", "INC-123", "https://sqs/queue", NOW)).thenReturn(AUDIT_ID);
+        when(repository.resetDeadLetteredForReplay(42L, NOW)).thenReturn(true);
         when(sqsClient.sendMessage(any(SendMessageRequest.class)))
                 .thenThrow(new IllegalStateException("queue unavailable"));
 
@@ -79,6 +82,7 @@ class DeadLetterReplayServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("audit record was retained");
 
+        verify(repository).restoreDeadLetteredAfterReplayFailure(42L, NOW);
         verify(repository).failReplay(
                 RECORD_ID, LOCK_TOKEN, AUDIT_ID, "IllegalStateException", NOW);
     }
