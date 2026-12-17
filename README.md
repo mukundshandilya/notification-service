@@ -2,12 +2,14 @@
 
 A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
 
-> **Current maturity:** API, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox, optional AWS SQS publisher/worker, database-driven retry scheduling, SQS redrive/DLQ capture and audited replay tooling with automated tests/CI. A real email/SMS provider, authentication and production deployment remain planned.
+> **Current maturity:** API with bounded pagination and Problem Details errors, payload-minimized responses, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox, optional AWS SQS publisher/worker, database-driven retries and audited DLQ operations with automated tests/CI. A real email/SMS provider, authentication and production deployment remain planned.
 
 ## What exists today
 
 - Java 21, Spring Boot 3.5 and Maven.
-- REST endpoints to create a notification, retrieve one by ID, and query notifications by status.
+- REST endpoints to create a notification, retrieve a summary by ID, and query notifications by status using bounded pagination.
+- Stable Problem Details-style errors with error codes, timestamps, request paths and correlation IDs.
+- Default response DTOs omit recipient addresses and message bodies; detailed payload retrieval is deferred until authorization is implemented.
 - PostgreSQL persistence using Spring Data JPA and Flyway-managed schema migrations.
 - PostgreSQL-backed idempotent notification creation with request fingerprinting, replay detection, payload-mismatch conflicts and a 24-hour key window.
 - Transactional outbox: notification and versioned `notification.created` event commit atomically.
@@ -100,9 +102,9 @@ Base path: `/notifications`
 |---|---|---|
 | `POST` | `/notifications` | Create a notification record |
 | `GET` | `/notifications/{id}` | Retrieve a notification by ID |
-| `GET` | `/notifications/status?status=PENDING` | Retrieve notifications by status |
+| `GET` | `/notifications/status?status=PENDING&page=0&size=20` | Retrieve a bounded page of notification summaries |
 
-The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. An operator-approved DLQ replay can return a `DEAD_LETTERED` notification to `PENDING`; the replay is recorded in the audit table. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`. An optional `Idempotency-Key` header makes repeated POST requests safe.
+The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. Pagination is zero-based (`page`, default 0), defaults to 20 items, and is capped at 100. Results are always ordered by `createdAt DESC, id DESC`. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`. An optional `Idempotency-Key` header makes repeated POST requests safe. Create, get-by-ID and list responses contain summary metadata only; they do not return recipient or message content. Detailed payload retrieval is deferred until authenticated authorization is available.
 
 ### Create notification example
 
@@ -118,7 +120,9 @@ Content-Type: application/json
 }
 ```
 
-The API returns the persisted notification representation. The notification and its outbox event commit atomically. When the optional SQS publisher and worker are enabled and configured, the event is consumed and processed by the configured provider. The default provider is a persistent fake; no real email/SMS provider is configured. With an `Idempotency-Key`, the first request returns `Idempotency-Replayed: false`; a same-key/same-payload replay returns the original notification with `Idempotency-Replayed: true`; reusing a live key with a different payload returns HTTP 409. Keys are scoped to the current single-tenant default scope until authenticated tenant identity is introduced in roadmap issue #12. The replay window is 24 hours.
+The API returns a summary containing the notification ID, status, channel, timestamps and attempt count. It deliberately omits the recipient and message body. The notification and its outbox event commit atomically. When the optional SQS publisher and worker are enabled and configured, the event is consumed and processed by the configured provider. The default provider is a persistent fake; no real email/SMS provider is configured. With an `Idempotency-Key`, the first request returns `Idempotency-Replayed: false`; a same-key/same-payload replay returns the original notification with `Idempotency-Replayed: true`; reusing a live key with a different payload returns HTTP 409. Keys are scoped to the current single-tenant default scope until authenticated tenant identity is introduced in roadmap issue #12. The replay window is 24 hours.
+
+See [API Contracts](docs/API_CONTRACTS.md) for the paginated response example, stable error schema, error codes and response privacy rules. Errors use `application/problem+json` with `code`, `timestamp`, `path` and `correlationId` in addition to standard Problem Details fields.
 
 ## Prerequisites
 
@@ -233,12 +237,12 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 4. Database-backed idempotent API creation.
 5. Transactional outbox and SQS publishing.
 6. Idempotent worker and provider abstraction (fake provider delivered; real provider pending).
-7. Retry policy, redrive and DLQ recovery (implemented in Issue #10 branch; merge pending).
-8. Pagination, authentication, tenancy and usage controls.
+7. Retry policy, redrive and DLQ recovery (Issue #10 complete).
+8. Pagination and stable error contracts (Issue #11 implementation); authentication, tenancy and usage controls follow in Issue #12.
 9. Metrics, tracing, health checks and runbooks.
 10. Containerization and deployment pipeline.
 
-The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md). Retry ownership, SQS redrive, DLQ diagnosis and audited replay steps are documented in the [Retry and DLQ Runbook](docs/RETRY_AND_DLQ.md).
+The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The pagination, response minimization and Problem Details contract are documented in [API Contracts](docs/API_CONTRACTS.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md). Retry ownership, SQS redrive, DLQ diagnosis and audited replay steps are documented in the [Retry and DLQ Runbook](docs/RETRY_AND_DLQ.md).
 
 Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
 
