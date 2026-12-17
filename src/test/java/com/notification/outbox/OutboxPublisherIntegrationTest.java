@@ -152,7 +152,7 @@ class OutboxPublisherIntegrationTest {
         OutboxPublisher recoveredPublisher = publisher(sqsClient);
         assertThat(recoveredPublisher.publishBatch(10)).isEqualTo(1);
         assertThat(outboxStatus(notification.getId())).isEqualTo("PUBLISHED");
-        assertThat(sqsClient.receiveMessage(request -> request
+        assertThat(sqsClient.receiveMessage(receiveRequest -> receiveRequest
                 .queueUrl(queueUrl)
                 .maxNumberOfMessages(1)
                 .waitTimeSeconds(1)).messages()).hasSize(1);
