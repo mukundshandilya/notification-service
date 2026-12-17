@@ -7,6 +7,7 @@ import com.notification.exception.NotificationNotFoundException;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
 import com.notification.repository.NotificationRepository;
+import com.notification.security.TenantContext;
 import com.notification.outbox.OutboxEventRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,13 +50,26 @@ class NotificationServiceTest {
     @Mock
     private OutboxEventRepository outboxEventRepository;
 
+    @Mock
+    private TenantContext tenantContext;
+
+    @Mock
+    private TenantRateLimiter tenantRateLimiter;
+
+    @Mock
+    private TenantQuotaService tenantQuotaService;
+
+    private static final UUID TENANT_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
     private NotificationService service;
     private Notification notification;
 
     @BeforeEach
     void setUp() {
         service = new NotificationService(repository, jdbcTemplate,
-                Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC), requestHasher, outboxEventRepository);
+                Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC), requestHasher, outboxEventRepository,
+                tenantContext, tenantRateLimiter, tenantQuotaService);
+        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         notification = new Notification("user@example.com", "Hello", FIXED_INSTANT, FIXED_INSTANT);
         notification.setId(42L);
     }
@@ -93,7 +108,7 @@ class NotificationServiceTest {
     }
     @Test
     void getNotificationReturnsExistingNotification() {
-        when(repository.findById(42L)).thenReturn(Optional.of(notification));
+        when(repository.findByIdAndTenantId(42L, TENANT_ID)).thenReturn(Optional.of(notification));
 
         NotificationResponse response = service.getNotification(42L);
 
@@ -103,7 +118,7 @@ class NotificationServiceTest {
 
     @Test
     void getNotificationThrowsWhenRecordDoesNotExist() {
-        when(repository.findById(404L)).thenReturn(Optional.empty());
+        when(repository.findByIdAndTenantId(404L, TENANT_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getNotification(404L))
                 .isInstanceOf(NotificationNotFoundException.class);
@@ -111,7 +126,7 @@ class NotificationServiceTest {
 
     @Test
     void getNotificationByStatusReturnsEmptyPageWhenNoRecordsMatch() {
-        when(repository.findByStatus(eq(NotificationStatus.FAILED), any(Pageable.class)))
+        when(repository.findByStatusAndTenantId(eq(NotificationStatus.FAILED), eq(TENANT_ID), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         PageResponse<NotificationResponse> response =
@@ -134,7 +149,7 @@ class NotificationServiceTest {
         newerId.setId(11L);
         Pageable expectedPageable = PageRequest.of(0, 2,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
-        when(repository.findByStatus(NotificationStatus.PENDING, expectedPageable))
+        when(repository.findByStatusAndTenantId(NotificationStatus.PENDING, TENANT_ID, expectedPageable))
                 .thenReturn(new PageImpl<>(List.of(newerId, olderId), expectedPageable, 2));
 
         PageResponse<NotificationResponse> response =
