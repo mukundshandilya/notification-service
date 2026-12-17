@@ -24,8 +24,32 @@ This roadmap distinguishes the current implementation from the target design. A 
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
 - Current master is a synchronous persistence/API foundation. It does not currently demonstrate a working SQS producer/consumer, email provider delivery, transactional outbox, durable idempotency or retry/DLQ flow.
-- Existing AppTest is a placeholder and does not verify behavior.
-- The current GitHub Actions workflow is Slack notification only; it is not a Maven build/test CI workflow.
+- The existing AppTest was a placeholder and did not verify behavior. A test-framework baseline is being introduced on `chore/test-framework-baseline`; it is not considered merged or validated until its pull request CI passes.
+- The current GitHub Actions workflow on master is Slack notification only; a Java CI workflow is proposed on the test-framework branch.
+
+## Test strategy
+
+Use a layered testing strategy rather than relying on a single test type.
+
+| Layer | Framework | Responsibility |
+|---|---|---|
+| Unit | JUnit 5 + Mockito + AssertJ | Service/business logic, state transitions, retry decisions |
+| Web/API slice | Spring Boot Test + MockMvc | HTTP contracts, validation, status codes, exception responses |
+| Persistence integration | Testcontainers PostgreSQL | JPA mappings, migrations, constraints, transactions, concurrent idempotency |
+| AWS boundary integration | LocalStack or isolated AWS test account | SQS publishing/consumption, redrive and visibility-timeout behavior |
+| Build gate | Maven Surefire/Failsafe + GitHub Actions | Run unit/integration suites and fail PRs on regressions |
+
+### Test conventions
+
+- Use JUnit Jupiter (JUnit 5); do not introduce JUnit 3/4 test classes.
+- Use Mockito for isolated unit tests and AssertJ for readable assertions.
+- Use MockMvc for controller tests without starting a real HTTP server.
+- Use Testcontainers PostgreSQL for tests that need real database semantics.
+- Keep tests deterministic: fixed/injected Clock, controlled retries and no real provider sends.
+- Name tests by behavior, e.g. `sameIdempotencyKeyAndPayloadReturnsOriginalResult`.
+- Test both successful paths and failure/duplicate/concurrency paths.
+- Keep unit tests fast; mark infrastructure-backed integration tests distinctly when useful.
+- Do not mock PostgreSQL behavior when validating uniqueness, locking, transaction isolation or migrations.
 
 ## Target architecture (evolve incrementally)
 
@@ -79,7 +103,7 @@ Start as a modular monolith. Do not split into microservices until there is a de
 | Phase | Outcome | GitHub issue |
 |---|---|---|
 | 0 | Secure config, safe logs, request correlation, UTC time | #4 |
-| 1 | Automated tests and required Maven CI | #5 |
+| 1 | JUnit 5 test framework, layered tests and required Maven CI | #5 |
 | 2 | Durable lifecycle model and migrations | #6 |
 | 3 | PostgreSQL-backed idempotent API creation | #7 |
 | 4 | Transactional outbox and SQS publisher | #8 |
