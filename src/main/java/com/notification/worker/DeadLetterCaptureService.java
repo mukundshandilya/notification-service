@@ -43,7 +43,7 @@ public class DeadLetterCaptureService {
                 payloadHash,
                 rawPayload,
                 now);
-        if (notificationId != null) {
+        if (notificationId != null && deadLetterRepository.isOpen(recordId)) {
             notificationRepository.markDeadLetteredFromQueue(
                     notificationId,
                     failureCode,
