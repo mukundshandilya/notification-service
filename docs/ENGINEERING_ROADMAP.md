@@ -20,7 +20,8 @@ This roadmap distinguishes the current implementation from the target design. A 
 - Spring Web, Jakarta Validation, Spring Data JPA, Flyway migrations and PostgreSQL driver.
 - API supports creating a notification, retrieving by ID and retrieving notifications by status; channel defaults to EMAIL and may be set to SMS.
 - Notification persistence includes channel, lifecycle status, attempt count, retry time, sanitized error metadata, provider message ID, sent timestamp, and created/updated UTC instants.
-- Flyway V1/V2 migrations support fresh databases and baseline/upgrade of the earlier Hibernate-created notification table; Hibernate now uses `ddl-auto=validate`.
+- Flyway V1/V2/V3 migrations support fresh databases, baseline/upgrade of the earlier Hibernate-created notification table, and durable idempotency records; Hibernate now uses `ddl-auto=validate`.
+- Notification creation supports PostgreSQL-backed idempotency keyed by scope/operation/key, SHA-256 payload fingerprints, 24-hour replay semantics, HTTP 409 on payload mismatch and atomic concurrency handling. Until authentication/tenancy (#12), the scope is explicitly single-tenant default.
 - PR #19 merged the durable lifecycle and migration foundation into `master` as `6de0e0e` after Java 21 Maven verification passed on the exact PR head, including PostgreSQL Testcontainers coverage for fresh schema, legacy upgrade, constraints and indexes.
 - Basic DTO/mapper/service/repository separation exists.
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
@@ -160,6 +161,7 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
+| Database-backed idempotency (#7) | PR #20 | **Merged** into `master` as `b26722e`; exact PR head passed Java 21 Maven CI and PostgreSQL replay/mismatch/concurrency/expiry tests | Complete |
 | Database-backed idempotency (#7) | `feat/database-idempotency` | Implementation in progress; V3 schema and API contract drafted, Java/PostgreSQL validation pending | Do not merge until replay, mismatch, concurrency and expiry behavior pass integration tests |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
