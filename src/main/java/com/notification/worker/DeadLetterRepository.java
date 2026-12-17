@@ -2,6 +2,7 @@ package com.notification.worker;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -108,6 +109,7 @@ public class DeadLetterRepository {
         return auditId;
     }
 
+    @Transactional
     public boolean completeReplay(UUID deadLetterId, UUID lockToken, UUID auditId, Instant now) {
         int recordUpdated = jdbcTemplate.update("""
                 UPDATE dead_letter_record
@@ -126,6 +128,7 @@ public class DeadLetterRepository {
         return true;
     }
 
+    @Transactional
     public void failReplay(UUID deadLetterId, UUID lockToken, UUID auditId, String failureCode, Instant now) {
         jdbcTemplate.update("""
                 UPDATE dead_letter_record
