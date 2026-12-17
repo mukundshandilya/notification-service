@@ -24,8 +24,9 @@ This roadmap distinguishes the current implementation from the target design. A 
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
 - Current master is a synchronous persistence/API foundation. It does not currently demonstrate a working SQS producer/consumer, email provider delivery, transactional outbox, durable idempotency or retry/DLQ flow.
-- The existing AppTest was a placeholder and did not verify behavior. A test-framework baseline is being introduced on `chore/test-framework-baseline`; it is not considered merged or validated until its pull request CI passes.
-- The current GitHub Actions workflow on master is Slack notification only; a Java CI workflow is proposed on the test-framework branch.
+- The existing AppTest was a placeholder and did not verify behavior. PR #16 (`chore/test-framework-baseline`) now adds JUnit 5, service unit tests, MockMvc tests, PostgreSQL Testcontainers tests and Java 21 Maven CI. The expanded suite passed on commit `c6d1bb6`; PR #16 remains open and unmerged.
+- PR #17 (`feat/security-config-logging`) is a stacked draft based on PR #16. It externalizes database credentials, removes notification payload logging, validates correlation IDs and adds filter tests. Its latest Java CI run is pending; do not mark Phase 0 complete until it passes and the credential-rotation question is resolved.
+- The Java CI workflow is configured for `master`, `chore/**`, `feat/**`, `feature/**` and `fix/**` branches.
 
 ## Test strategy
 
@@ -149,3 +150,13 @@ For each major feature, capture:
 6. A concise explanation suitable for a senior backend/system-design interview.
 
 The objective is not to maximize tool count or microservice count. It is to demonstrate correctness, reliability and engineering judgment.
+
+
+## Active delivery status (2026-12-17)
+
+| Work item | Branch / PR | Current state | Exit criteria |
+|---|---|---|---|
+| Test foundation (#5) | `chore/test-framework-baseline` / #16 | Implemented; Java 21 Maven verify passed on commit `c6d1bb6`; draft PR open | Review and merge before retargeting dependent work |
+| Security/config/logging (#4) | `feat/security-config-logging` / #17 | Implemented on branch; latest CI pending | CI green, review complete, and confirm/rotate any shared database credential |
+
+PR #17 intentionally stacks on PR #16 so its diff contains only the security work. After #16 merges, retarget #17 to `master`. Do not rewrite public Git history as a substitute for credential rotation.
