@@ -29,8 +29,7 @@ public class OutboxPublisher {
     private final Clock clock;
     private final String queueUrl;
 
-    @Value("${notification.outbox.dlq-queue-url:}")
-    private String deadLetterQueueUrl;
+    private final String deadLetterQueueUrl;
     private final Duration leaseDuration;
     private final int batchSize;
 
@@ -39,6 +38,7 @@ public class OutboxPublisher {
             SqsClient sqsClient,
             Clock clock,
             @Value("${notification.outbox.queue-url:}") String queueUrl,
+            @Value("${notification.outbox.dlq-queue-url:}") String deadLetterQueueUrl,
             @Value("${notification.outbox.lease-seconds:30}") long leaseSeconds,
             @Value("${notification.outbox.batch-size:10}") int batchSize) {
         if (queueUrl == null || queueUrl.isBlank()) {
@@ -49,6 +49,7 @@ public class OutboxPublisher {
         this.sqsClient = sqsClient;
         this.clock = clock;
         this.queueUrl = queueUrl;
+        this.deadLetterQueueUrl = deadLetterQueueUrl;
         this.leaseDuration = leaseSeconds > 0 ? Duration.ofSeconds(leaseSeconds) : DEFAULT_LEASE;
         this.batchSize = Math.max(1, batchSize);
     }
