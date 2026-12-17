@@ -2,7 +2,7 @@
 
 A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
 
-> **Current maturity:** API, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox and optional AWS SQS publishing with automated tests/CI. External provider delivery, consumer processing, retry/DLQ operations, authentication and production deployment remain planned—not yet implemented.
+> **Current maturity:** API, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox, optional AWS SQS publisher/worker and a persistent fake provider with automated tests/CI. A real email/SMS provider, DLQ operations, authentication and production deployment remain planned.
 
 ## What exists today
 
@@ -82,7 +82,7 @@ Content-Type: application/json
 }
 ```
 
-The API returns the persisted notification representation. The notification and its outbox event commit atomically. When the optional SQS publisher is enabled and configured, the event is sent to the standard queue; this still does not imply that an email or SMS has been delivered. With an `Idempotency-Key`, the first request returns `Idempotency-Replayed: false`; a same-key/same-payload replay returns the original notification with `Idempotency-Replayed: true`; reusing a live key with a different payload returns HTTP 409. Keys are scoped to the current single-tenant default scope until authenticated tenant identity is introduced in roadmap issue #12. The replay window is 24 hours.
+The API returns the persisted notification representation. The notification and its outbox event commit atomically. When the optional SQS publisher and worker are enabled and configured, the event is consumed and processed by the configured provider. The default provider is a persistent fake; no real email/SMS provider is configured. With an `Idempotency-Key`, the first request returns `Idempotency-Replayed: false`; a same-key/same-payload replay returns the original notification with `Idempotency-Replayed: true`; reusing a live key with a different payload returns HTTP 409. Keys are scoped to the current single-tenant default scope until authenticated tenant identity is introduced in roadmap issue #12. The replay window is 24 hours.
 
 ## Prerequisites
 
@@ -181,7 +181,7 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 9. Metrics, tracing, health checks and runbooks.
 10. Containerization and deployment pipeline.
 
-The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md).
+The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md).
 
 Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
 
