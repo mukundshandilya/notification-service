@@ -7,6 +7,7 @@ import com.notification.model.NotificationChannel;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.UUID;
 
 public class NotificationMapper {
 
@@ -22,10 +23,10 @@ public class NotificationMapper {
         return response;
     }
 
-    public static Notification toNotificationModel(NotificationRequest request, Clock clock) {
+    public static Notification toNotificationModel(NotificationRequest request, Clock clock, UUID tenantId) {
         Instant now = clock.instant();
         NotificationChannel channel = request.getChannel() == null
                 ? NotificationChannel.EMAIL : request.getChannel();
-        return new Notification(request.getRecipient().trim(), request.getMessage(), channel, now, now);
+        return new Notification(request.getRecipient().trim(), request.getMessage(), channel, tenantId, now, now);
     }
 }
