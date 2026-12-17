@@ -19,6 +19,11 @@ ALTER TABLE notification
     ADD COLUMN sent_at TIMESTAMP WITH TIME ZONE,
     ADD COLUMN provider_message_id VARCHAR(255);
 
+UPDATE notification
+SET message = COALESCE(message, ''),
+    created_at = COALESCE(created_at, CURRENT_TIMESTAMP),
+    updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP);
+
 ALTER TABLE notification
     ALTER COLUMN recipient SET NOT NULL,
     ALTER COLUMN message SET NOT NULL,
