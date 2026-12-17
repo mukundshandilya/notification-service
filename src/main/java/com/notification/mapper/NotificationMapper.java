@@ -3,10 +3,10 @@ package com.notification.mapper;
 import com.notification.dto.NotificationRequest;
 import com.notification.dto.NotificationResponse;
 import com.notification.model.Notification;
-import com.notification.model.NotificationStatus;
+import com.notification.model.NotificationChannel;
 
 import java.time.Clock;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public class NotificationMapper {
 
@@ -16,19 +16,18 @@ public class NotificationMapper {
         response.setMessage(notification.getMessage());
         response.setRecipient(notification.getRecipient());
         response.setStatus(notification.getStatus());
+        response.setChannel(notification.getChannel());
         response.setCreatedAt(notification.getCreatedAt());
+        response.setUpdatedAt(notification.getUpdatedAt());
+        response.setSentAt(notification.getSentAt());
+        response.setAttemptCount(notification.getAttemptCount());
         return response;
     }
 
     public static Notification toNotificationModel(NotificationRequest request, Clock clock) {
-        LocalDateTime now = LocalDateTime.now(clock);
-
-        Notification notification = new Notification();
-        notification.setRecipient(request.getRecipient());
-        notification.setMessage(request.getMessage());
-        notification.setCreatedAt(now);
-        notification.setUpdatedAt(now);
-        notification.setStatus(NotificationStatus.PENDING);
-        return notification;
+        Instant now = clock.instant();
+        NotificationChannel channel = request.getChannel() == null
+                ? NotificationChannel.EMAIL : request.getChannel();
+        return new Notification(request.getRecipient(), request.getMessage(), channel, now, now);
     }
 }

@@ -17,9 +17,9 @@ This roadmap distinguishes the current implementation from the target design. A 
 ## Current baseline (master snapshot reviewed 2026-12-17)
 
 - Java 21, Spring Boot 3.5.0, Maven.
-- Spring Web, Jakarta Validation, Spring Data JPA and PostgreSQL driver.
+- Spring Web, Jakarta Validation, Spring Data JPA, Flyway migrations and PostgreSQL driver.
 - API supports creating a notification, retrieving by ID and retrieving notifications by status.
-- Notification persistence model currently has recipient, message, status (PENDING/SENT/FAILED), createdAt and updatedAt.
+- The current `master` baseline still has the legacy recipient/message/status (`PENDING/SENT/FAILED`) model and Hibernate `ddl-auto=update`; Issue #6 is being implemented on `feat/durable-notification-lifecycle` to replace that with Flyway-managed lifecycle state.
 - Basic DTO/mapper/service/repository separation exists.
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
@@ -157,5 +157,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 |---|---|---|---|
 | Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
+| Durable lifecycle and migrations (#6) | `feat/durable-notification-lifecycle` | Implementation in progress; Flyway migrations, UTC `Instant`, lifecycle transitions and PostgreSQL tests are being added; CI validation pending | Do not merge until fresh-schema and upgrade behavior plus all tests pass |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
