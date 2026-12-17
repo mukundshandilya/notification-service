@@ -6,6 +6,7 @@ import com.notification.exception.NotificationNotFoundException;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
 import com.notification.repository.NotificationRepository;
+import com.notification.outbox.OutboxEventRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,13 +40,16 @@ class NotificationServiceTest {
     @Mock
     private NotificationRequestHasher requestHasher;
 
+    @Mock
+    private OutboxEventRepository outboxEventRepository;
+
     private NotificationService service;
     private Notification notification;
 
     @BeforeEach
     void setUp() {
         service = new NotificationService(repository, jdbcTemplate,
-                Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC), requestHasher);
+                Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC), requestHasher, outboxEventRepository);
         notification = new Notification("user@example.com", "Hello", FIXED_INSTANT, FIXED_INSTANT);
         notification.setId(42L);
     }
@@ -63,6 +67,7 @@ class NotificationServiceTest {
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
         verify(repository).saveAndFlush(captor.capture());
         verifyNoInteractions(jdbcTemplate, requestHasher);
+        verify(outboxEventRepository).enqueueNotificationCreated(any(Notification.class));
         assertThat(captor.getValue().getCreatedAt()).isEqualTo(FIXED_INSTANT);
         assertThat(captor.getValue().getUpdatedAt()).isEqualTo(FIXED_INSTANT);
         assertThat(captor.getValue().getChannel().name()).isEqualTo("EMAIL");
@@ -79,7 +84,7 @@ class NotificationServiceTest {
 
         assertThatThrownBy(() -> service.createNotification(request, "bad key"))
                 .isInstanceOf(com.notification.exception.InvalidIdempotencyKeyException.class);
-        verifyNoInteractions(repository, jdbcTemplate, requestHasher);
+        verifyNoInteractions(repository, jdbcTemplate, requestHasher, outboxEventRepository);
     }
     @Test
     void getNotificationReturnsExistingNotification() {

@@ -162,6 +162,7 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
 | Database-backed idempotency (#7) | PR #20 | **Merged** into `master` as `b26722e`; exact PR head passed Java 21 Maven CI and PostgreSQL replay/mismatch/concurrency/expiry tests | Complete |
+| Transactional outbox and SQS publisher (#8) | `feat/transactional-outbox-sqs` | Implementation in progress; V4 outbox schema, atomic enqueue, lease-based publisher, AWS SDK SQS and LocalStack tests are being added; CI pending | Do not merge until atomicity, SQS send, failure recovery and lease reclaim pass |
 | Database-backed idempotency (#7) | `feat/database-idempotency` | Implementation in progress; V3 schema and API contract drafted, Java/PostgreSQL validation pending | Do not merge until replay, mismatch, concurrency and expiry behavior pass integration tests |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.

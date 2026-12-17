@@ -73,6 +73,7 @@ class NotificationRepositoryIntegrationTest {
         assertThat(replay.response().getId()).isEqualTo(first.response().getId());
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, request.getRecipient())).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record WHERE idempotency_key = ?", Integer.class, "same-key-001")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE notification_id = ?", Integer.class, first.response().getId())).isEqualTo(1);
     }
 
     @Test
@@ -84,6 +85,7 @@ class NotificationRepositoryIntegrationTest {
         assertThatThrownBy(() -> notificationService.createNotification(differentRequest, "conflict-key-001"))
                 .isInstanceOf(IdempotencyConflictException.class);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, firstRequest.getRecipient())).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE notification_id = (SELECT id FROM notification WHERE recipient = ?)", Integer.class, firstRequest.getRecipient())).isEqualTo(1);
     }
 
     @Test
@@ -117,6 +119,7 @@ class NotificationRepositoryIntegrationTest {
             assertThat(results.stream().filter(result -> !result.replayed()).count()).isEqualTo(1);
             assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, request.getRecipient())).isEqualTo(1);
             assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record WHERE idempotency_key = ?", Integer.class, "concurrent-key-001")).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE notification_id = (SELECT id FROM notification WHERE recipient = ?)", Integer.class, request.getRecipient())).isEqualTo(1);
         } finally {
             executor.shutdownNow();
         }
@@ -137,6 +140,7 @@ class NotificationRepositoryIntegrationTest {
         assertThat(second.replayed()).isFalse();
         assertThat(second.response().getId()).isNotEqualTo(first.response().getId());
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient = ?", Integer.class, firstRequest.getRecipient())).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE notification_id IN (SELECT id FROM notification WHERE recipient = ?)", Integer.class, firstRequest.getRecipient())).isEqualTo(2);
     }
 
     private NotificationRequest request(String recipient, String message) {

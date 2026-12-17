@@ -41,6 +41,34 @@ class CorrelationFilterTest {
     }
 
     @Test
+    void propagatesValidTraceparentAndClearsItAfterRequest() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        request.addHeader("traceparent", traceparent);
+        AtomicReference<String> observedTraceparent = new AtomicReference<>();
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) ->
+                observedTraceparent.set(MDC.get("traceparent")));
+
+        assertThat(observedTraceparent).hasValue(traceparent);
+        assertThat(MDC.get("traceparent")).isNull();
+    }
+
+    @Test
+    void ignoresInvalidTraceparent() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        request.addHeader("traceparent", "not-a-valid-traceparent");
+        AtomicReference<String> observedTraceparent = new AtomicReference<>();
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) ->
+                observedTraceparent.set(MDC.get("traceparent")));
+
+        assertThat(observedTraceparent.get()).isNull();
+    }
+
+    @Test
     void generatesRequestIdWhenHeaderIsMissing() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
