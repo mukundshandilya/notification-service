@@ -20,7 +20,7 @@ public enum NotificationStatus {
             RETRY_SCHEDULED, EnumSet.of(QUEUED, PROCESSING, FAILED, DEAD_LETTERED),
             SENT, EnumSet.noneOf(NotificationStatus.class),
             FAILED, EnumSet.noneOf(NotificationStatus.class),
-            DEAD_LETTERED, EnumSet.noneOf(NotificationStatus.class)
+            DEAD_LETTERED, EnumSet.of(PENDING)
     );
 
     public boolean canTransitionTo(NotificationStatus target) {
