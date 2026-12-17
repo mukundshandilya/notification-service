@@ -72,6 +72,16 @@ class NotificationServiceTest {
     }
 
     @Test
+    void rejectsInvalidIdempotencyKeyBeforePersistence() {
+        NotificationRequest request = new NotificationRequest();
+        request.setRecipient("user@example.com");
+        request.setMessage("Hello");
+
+        assertThatThrownBy(() -> service.createNotification(request, "bad key"))
+                .isInstanceOf(com.notification.exception.InvalidIdempotencyKeyException.class);
+        verifyNoInteractions(repository, jdbcTemplate, requestHasher);
+    }
+    @Test
     void getNotificationReturnsExistingNotification() {
         when(repository.findById(42L)).thenReturn(Optional.of(notification));
 
