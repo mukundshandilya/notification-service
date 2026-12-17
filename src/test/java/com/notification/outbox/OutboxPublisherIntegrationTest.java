@@ -466,6 +466,23 @@ class OutboxPublisherIntegrationTest {
                 "SELECT status FROM notification WHERE id = ?", String.class, notification.getId()))
                 .isEqualTo("PENDING");
 
+        // A redelivered DLQ message after successful capture/replay must not regress PENDING back to DEAD_LETTERED.
+        deadLetterCaptureService.capture(
+                deadLetterMessage.messageId(),
+                UUID.fromString(event.get("eventId").asText()),
+                notification.getId(),
+                5,
+                event.get("correlationId").asText(),
+                event.get("failureCode").asText(),
+                "duplicate-capture-payload-hash",
+                deadLetterMessage.body());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM notification WHERE id = ?", String.class, notification.getId()))
+                .isEqualTo("PENDING");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM dead_letter_record WHERE id = ?", String.class, deadLetterId))
+                .isEqualTo("REPLAYED");
+
         var replayedMessage = sqsClient.receiveMessage(receiveRequest -> receiveRequest
                 .queueUrl(queueUrl)
                 .maxNumberOfMessages(1)
