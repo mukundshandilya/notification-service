@@ -126,8 +126,10 @@ class NotificationRepositoryIntegrationTest {
     void expiredKeyCanBeReusedAsANewOperation() {
         NotificationRequest firstRequest = request("idempotent-expired@example.com", "first payload");
         NotificationCreationResult first = notificationService.createNotification(firstRequest, "expired-key-001");
-        jdbcTemplate.update("UPDATE idempotency_record SET expires_at = ? WHERE idempotency_key = ?",
-                Timestamp.from(Instant.now().minusSeconds(60)), "expired-key-001");
+        Instant expiredCreatedAt = Instant.now().minusSeconds(172_800);
+        Instant expiredAt = Instant.now().minusSeconds(86_400);
+        jdbcTemplate.update("UPDATE idempotency_record SET created_at = ?, expires_at = ? WHERE idempotency_key = ?",
+                Timestamp.from(expiredCreatedAt), Timestamp.from(expiredAt), "expired-key-001");
         NotificationRequest nextRequest = request("idempotent-expired@example.com", "second payload");
 
         NotificationCreationResult second = notificationService.createNotification(nextRequest, "expired-key-001");
