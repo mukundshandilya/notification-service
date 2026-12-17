@@ -20,37 +20,27 @@ public class NotificationController {
 
     private final NotificationService service;
 
-    public NotificationController(
-            NotificationService service) {
-
+    public NotificationController(NotificationService service) {
         this.service = service;
     }
 
     @PostMapping
     public NotificationResponse createNotification(
             @RequestBody @Valid NotificationRequest request) {
-
-        log.info("Notification POST request : {}", request);
-
+        log.info("Notification POST request received");
         return service.createNotification(request);
     }
 
     @GetMapping("/{id}")
-    public NotificationResponse getNotification(
-            @PathVariable Long id) {
-
+    public NotificationResponse getNotification(@PathVariable Long id) {
         log.info("Notification GET request id={}", id);
-
         return service.getNotification(id);
     }
 
     @GetMapping("/status")
     public List<NotificationResponse> getNotificationByStatus(
             @RequestParam NotificationStatus status) {
-
         log.info("Notification GET request by status={}", status);
-
-
         return service.getNotificationByStatus(status);
     }
 }
