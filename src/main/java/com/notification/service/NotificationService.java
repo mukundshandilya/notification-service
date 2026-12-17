@@ -2,6 +2,8 @@ package com.notification.service;
 
 import com.notification.dto.NotificationRequest;
 import com.notification.dto.NotificationResponse;
+import com.notification.exception.IdempotencyConflictException;
+import com.notification.exception.InvalidIdempotencyKeyException;
 import com.notification.exception.NotificationInsertException;
 import com.notification.exception.NotificationNotFoundException;
 import com.notification.mapper.NotificationMapper;
@@ -10,9 +12,15 @@ import com.notification.model.NotificationStatus;
 import com.notification.repository.NotificationRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -22,28 +30,135 @@ import java.util.Optional;
 public class NotificationService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
+    private static final String IDEMPOTENCY_SCOPE = "single-tenant-default";
+    private static final String CREATE_OPERATION = "CREATE_NOTIFICATION";
+    private static final Duration IDEMPOTENCY_RETENTION = Duration.ofHours(24);
+
+    private static final String CLAIM_IDEMPOTENCY_KEY = """
+            INSERT INTO idempotency_record
+                (scope_id, operation, idempotency_key, request_hash, notification_id, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (scope_id, operation, idempotency_key)
+            DO UPDATE SET
+                request_hash = EXCLUDED.request_hash,
+                notification_id = EXCLUDED.notification_id,
+                created_at = EXCLUDED.created_at,
+                expires_at = EXCLUDED.expires_at
+            WHERE idempotency_record.expires_at <= EXCLUDED.created_at
+            RETURNING notification_id
+            """;
+
+    private static final String FIND_IDEMPOTENCY_RECORD = """
+            SELECT request_hash, notification_id
+            FROM idempotency_record
+            WHERE scope_id = ? AND operation = ? AND idempotency_key = ?
+            """;
 
     private final NotificationRepository repository;
+    private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
+    private final NotificationRequestHasher requestHasher;
 
-    public NotificationService(NotificationRepository repository, Clock clock) {
+    public NotificationService(
+            NotificationRepository repository,
+            JdbcTemplate jdbcTemplate,
+            Clock clock,
+            NotificationRequestHasher requestHasher) {
         this.repository = repository;
+        this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
+        this.requestHasher = requestHasher;
     }
 
+    @Transactional
     public NotificationResponse createNotification(NotificationRequest request) {
-        Notification persisted;
+        return createNotification(request, null).response();
+    }
 
+    @Transactional
+    public NotificationCreationResult createNotification(
+            NotificationRequest request, String idempotencyKey) {
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+        Notification candidate = persistNotification(request);
+
+        if (normalizedKey == null) {
+            return new NotificationCreationResult(
+                    NotificationMapper.toNotificationResponseDTO(candidate), false, false);
+        }
+
+        Instant now = clock.instant();
+        String requestHash = requestHasher.hash(request);
+        List<Long> claimedNotificationIds = jdbcTemplate.query(
+                CLAIM_IDEMPOTENCY_KEY,
+                (resultSet, rowNumber) -> resultSet.getLong("notification_id"),
+                IDEMPOTENCY_SCOPE,
+                CREATE_OPERATION,
+                normalizedKey,
+                requestHash,
+                candidate.getId(),
+                Timestamp.from(now),
+                Timestamp.from(now.plus(IDEMPOTENCY_RETENTION)));
+
+        if (!claimedNotificationIds.isEmpty()) {
+            return new NotificationCreationResult(
+                    NotificationMapper.toNotificationResponseDTO(candidate), false, true);
+        }
+
+        List<ExistingIdempotencyRecord> existingRecords = jdbcTemplate.query(
+                FIND_IDEMPOTENCY_RECORD,
+                (resultSet, rowNumber) -> new ExistingIdempotencyRecord(
+                        resultSet.getString("request_hash"),
+                        resultSet.getLong("notification_id")),
+                IDEMPOTENCY_SCOPE,
+                CREATE_OPERATION,
+                normalizedKey);
+
+        if (existingRecords.isEmpty()) {
+            throw new IllegalStateException("Idempotency record disappeared during request processing");
+        }
+
+        ExistingIdempotencyRecord existing = existingRecords.get(0);
+        if (!existing.requestHash().equals(requestHash)) {
+            throw new IdempotencyConflictException(
+                    "Idempotency key was already used with a different request payload");
+        }
+
+        repository.delete(candidate);
+        repository.flush();
+
+        Notification original = repository.findById(existing.notificationId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Idempotency record references a missing notification"));
+
+        return new NotificationCreationResult(
+                NotificationMapper.toNotificationResponseDTO(original), true, true);
+    }
+
+    private Notification persistNotification(NotificationRequest request) {
         try {
             log.info("Initiating notification persistence");
-            persisted = repository.save(NotificationMapper.toNotificationModel(request, clock));
+            Notification persisted = repository.saveAndFlush(
+                    NotificationMapper.toNotificationModel(request, clock));
             log.info("Notification persisted successfully, id={}", persisted.getId());
-        } catch (Exception exception) {
+            return persisted;
+        } catch (DataAccessException exception) {
             log.error("Failed to persist notification", exception);
             throw new NotificationInsertException("Notification insertion failed");
         }
+    }
 
-        return NotificationMapper.toNotificationResponseDTO(persisted);
+    private String normalizeIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return null;
+        }
+
+        String normalized = idempotencyKey.trim();
+        if (normalized.isEmpty() || normalized.length() > 255
+                || !normalized.matches("[!-~]+")) {
+            throw new InvalidIdempotencyKeyException(
+                    "Idempotency-Key must contain 1 to 255 visible ASCII characters");
+        }
+        return normalized;
     }
 
     public NotificationResponse getNotification(Long id) {
@@ -72,5 +187,8 @@ public class NotificationService {
 
         log.info("Fetched {} notifications with status={}", responses.size(), status);
         return responses;
+    }
+
+    private record ExistingIdempotencyRecord(String requestHash, Long notificationId) {
     }
 }

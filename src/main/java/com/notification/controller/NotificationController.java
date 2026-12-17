@@ -3,14 +3,15 @@ package com.notification.controller;
 import com.notification.dto.NotificationRequest;
 import com.notification.dto.NotificationResponse;
 import com.notification.model.NotificationStatus;
+import com.notification.service.NotificationCreationResult;
 import com.notification.service.NotificationService;
 import jakarta.validation.Valid;
-
-import java.util.List;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/notifications")
@@ -25,10 +26,17 @@ public class NotificationController {
     }
 
     @PostMapping
-    public NotificationResponse createNotification(
-            @RequestBody @Valid NotificationRequest request) {
+    public ResponseEntity<NotificationResponse> createNotification(
+            @RequestBody @Valid NotificationRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         log.info("Notification POST request received");
-        return service.createNotification(request);
+        NotificationCreationResult result = service.createNotification(request, idempotencyKey);
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (result.idempotencyApplied()) {
+            response.header("Idempotency-Replayed", Boolean.toString(result.replayed()));
+        }
+        return response.body(result.response());
     }
 
     @GetMapping("/{id}")

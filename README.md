@@ -2,13 +2,14 @@
 
 A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
 
-> **Current maturity:** API, durable notification lifecycle, Flyway-managed persistence and automated tests/CI. Queue-based delivery, external provider integration, durable idempotency, retry/DLQ execution, authentication and production deployment remain planned—not yet implemented.
+> **Current maturity:** API, durable notification lifecycle, Flyway-managed persistence, database-backed idempotency and automated tests/CI. Queue-based delivery, external provider integration, retry/DLQ execution, authentication and production deployment remain planned—not yet implemented.
 
 ## What exists today
 
 - Java 21, Spring Boot 3.5 and Maven.
 - REST endpoints to create a notification, retrieve one by ID, and query notifications by status.
-- PostgreSQL persistence using Spring Data JPA.
+- PostgreSQL persistence using Spring Data JPA and Flyway-managed schema migrations.
+- PostgreSQL-backed idempotent notification creation with request fingerprinting, replay detection, payload-mismatch conflicts and a 24-hour key window.
 - Request validation and centralized exception handling.
 - Request correlation through the `requestId` response header and logging MDC.
 - Database credentials supplied through environment variables rather than committed source configuration.
@@ -63,7 +64,7 @@ Base path: `/notifications`
 | `GET` | `/notifications/{id}` | Retrieve a notification by ID |
 | `GET` | `/notifications/status?status=PENDING` | Retrieve notifications by status |
 
-The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`.
+The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`. An optional `Idempotency-Key` header makes repeated POST requests safe.
 
 ### Create notification example
 
@@ -79,7 +80,7 @@ Content-Type: application/json
 }
 ```
 
-The API returns the persisted notification representation. This endpoint currently creates a database record; it does not imply that an email or SMS has been delivered.
+The API returns the persisted notification representation. This endpoint creates a database record; it does not imply that an email or SMS has been delivered. With an `Idempotency-Key`, the first request returns `Idempotency-Replayed: false`; a same-key/same-payload replay returns the original notification with `Idempotency-Replayed: true`; reusing a live key with a different payload returns HTTP 409. Keys are scoped to the current single-tenant default scope until authenticated tenant identity is introduced in roadmap issue #12. The replay window is 24 hours.
 
 ## Prerequisites
 
@@ -178,7 +179,7 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 9. Metrics, tracing, health checks and runbooks.
 10. Containerization and deployment pipeline.
 
-The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md).
+The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md).
 
 Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
 

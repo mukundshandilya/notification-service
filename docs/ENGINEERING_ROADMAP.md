@@ -160,5 +160,6 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
+| Database-backed idempotency (#7) | `feat/database-idempotency` | Implementation in progress; V3 schema and API contract drafted, Java/PostgreSQL validation pending | Do not merge until replay, mismatch, concurrency and expiry behavior pass integration tests |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.
