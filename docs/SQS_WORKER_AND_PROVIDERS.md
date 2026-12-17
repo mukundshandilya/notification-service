@@ -9,7 +9,7 @@ Provider calls occur outside the claim transaction. The worker then persists one
 - `RETRY_SCHEDULED`: transient provider failure; persist next attempt time and sanitized failure metadata.
 - `FAILED`: permanent provider failure; persist stable error code and sanitized detail.
 
-SQS messages are deleted only after a durable outcome is recorded or the notification is already terminal. A message whose notification is currently leased is not acknowledged; its visibility is extended so the active worker can finish. Invalid/missing references are left for the queue's redrive policy.
+SQS messages are deleted after a durable terminal outcome (`SENT`/`FAILED`) or when the notification is already terminal. For `RETRY_SCHEDULED`, the message visibility is extended until the persisted next-attempt time; a later roadmap phase adds a database-driven retry scheduler and DLQ redrive. A message whose notification is currently leased is not acknowledged; its visibility is extended so the active worker can finish. Invalid/missing references are left for the queue's redrive policy.
 
 ## Provider contract
 
