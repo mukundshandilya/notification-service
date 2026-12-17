@@ -2,6 +2,7 @@ package com.notification.service;
 
 import com.notification.dto.NotificationRequest;
 import com.notification.dto.NotificationResponse;
+import com.notification.dto.PageResponse;
 import com.notification.exception.NotificationNotFoundException;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
@@ -14,6 +15,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -93,7 +98,7 @@ class NotificationServiceTest {
         NotificationResponse response = service.getNotification(42L);
 
         assertThat(response.getId()).isEqualTo(42L);
-        assertThat(response.getRecipient()).isEqualTo("user@example.com");
+        assertThat(response.getStatus()).isEqualTo(NotificationStatus.PENDING);
     }
 
     @Test
@@ -105,9 +110,47 @@ class NotificationServiceTest {
     }
 
     @Test
-    void getNotificationByStatusReturnsEmptyListWhenNoRecordsMatch() {
-        when(repository.findByStatus(NotificationStatus.FAILED)).thenReturn(List.of());
+    void getNotificationByStatusReturnsEmptyPageWhenNoRecordsMatch() {
+        when(repository.findByStatus(eq(NotificationStatus.FAILED), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
-        assertThat(service.getNotificationByStatus(NotificationStatus.FAILED)).isEmpty();
+        PageResponse<NotificationResponse> response =
+                service.getNotificationByStatus(NotificationStatus.FAILED, 0, 20);
+
+        assertThat(response.content()).isEmpty();
+        assertThat(response.page()).isZero();
+        assertThat(response.size()).isEqualTo(20);
+        assertThat(response.totalElements()).isZero();
+        assertThat(response.totalPages()).isZero();
+        assertThat(response.first()).isTrue();
+        assertThat(response.last()).isTrue();
+    }
+
+    @Test
+    void statusPageUsesDeterministicCreatedAtAndIdDescendingOrder() {
+        Notification olderId = new Notification("one@example.com", "One", FIXED_INSTANT, FIXED_INSTANT);
+        olderId.setId(10L);
+        Notification newerId = new Notification("two@example.com", "Two", FIXED_INSTANT, FIXED_INSTANT);
+        newerId.setId(11L);
+        Pageable expectedPageable = PageRequest.of(0, 2,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        when(repository.findByStatus(NotificationStatus.PENDING, expectedPageable))
+                .thenReturn(new PageImpl<>(List.of(newerId, olderId), expectedPageable, 2));
+
+        PageResponse<NotificationResponse> response =
+                service.getNotificationByStatus(NotificationStatus.PENDING, 0, 2);
+
+        assertThat(response.content()).extracting(NotificationResponse::getId)
+                .containsExactly(11L, 10L);
+        assertThat(response.totalElements()).isEqualTo(2);
+        assertThat(response.totalPages()).isEqualTo(1);
+    }
+
+    @Test
+    void statusPageRejectsInvalidBounds() {
+        assertThatThrownBy(() -> service.getNotificationByStatus(NotificationStatus.PENDING, -1, 20))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.getNotificationByStatus(NotificationStatus.PENDING, 0, 101))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

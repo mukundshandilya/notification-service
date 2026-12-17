@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notification.dto.NotificationRequest;
 import com.notification.model.Notification;
+import com.notification.repository.NotificationRepository;
 import com.notification.provider.FakeNotificationProvider;
 import com.notification.provider.NotificationDeliveryCommand;
 import com.notification.service.NotificationService;
@@ -84,6 +85,9 @@ class OutboxPublisherIntegrationTest {
 
     @Autowired
     private NotificationService notificationService;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
 
     @Autowired
     private OutboxEventRepository outboxRepository;
@@ -275,11 +279,12 @@ class OutboxPublisherIntegrationTest {
     @Test
     void providerIdempotencyProtectsCrashAfterProviderAcceptance() {
         var notification = notificationService.createNotification(request("worker-provider-crash@example.com"));
+        Notification persistedNotification = notificationRepository.findById(notification.getId()).orElseThrow();
         var command = new NotificationDeliveryCommand(
                 notification.getId(),
-                com.notification.model.NotificationChannel.EMAIL,
-                notification.getRecipient(),
-                notification.getMessage(),
+                persistedNotification.getChannel(),
+                persistedNotification.getRecipient(),
+                persistedNotification.getMessage(),
                 "notification:" + notification.getId(),
                 1);
         var firstAcceptance = fakeNotificationProvider.send(command);

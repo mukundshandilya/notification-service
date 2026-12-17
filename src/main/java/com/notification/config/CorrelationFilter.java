@@ -21,7 +21,7 @@ import jakarta.servlet.http.HttpServletResponse;
 @Component
 public class CorrelationFilter implements Filter {
 
-    static final String REQUEST_ID = "requestId";
+    public static final String REQUEST_ID = "requestId";
     static final String TRACEPARENT = "traceparent";
     private static final int MAX_REQUEST_ID_LENGTH = 64;
     private static final Pattern VALID_REQUEST_ID = Pattern.compile("[A-Za-z0-9._:-]{1,64}");

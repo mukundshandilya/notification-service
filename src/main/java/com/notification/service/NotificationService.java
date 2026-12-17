@@ -2,6 +2,7 @@ package com.notification.service;
 
 import com.notification.dto.NotificationRequest;
 import com.notification.dto.NotificationResponse;
+import com.notification.dto.PageResponse;
 import com.notification.exception.IdempotencyConflictException;
 import com.notification.exception.InvalidIdempotencyKeyException;
 import com.notification.exception.NotificationInsertException;
@@ -14,6 +15,9 @@ import com.notification.outbox.OutboxEventRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,8 +26,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -178,21 +180,35 @@ public class NotificationService {
         return NotificationMapper.toNotificationResponseDTO(optionalEntity.get());
     }
 
-    public List<NotificationResponse> getNotificationByStatus(NotificationStatus status) {
-        log.info("Fetching notifications by status={}", status);
-
-        List<Notification> notifications = repository.findByStatus(status);
-        if (notifications.isEmpty()) {
-            return Collections.emptyList();
+    public PageResponse<NotificationResponse> getNotificationByStatus(
+            NotificationStatus status, int page, int size) {
+        if (status == null) {
+            throw new IllegalArgumentException("status is required");
+        }
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("page must be non-negative and size must be between 1 and 100");
         }
 
-        List<NotificationResponse> responses = new ArrayList<>();
-        for (Notification notification : notifications) {
-            responses.add(NotificationMapper.toNotificationResponseDTO(notification));
-        }
+        Sort stableOrder = Sort.by(
+                Sort.Order.desc("createdAt"),
+                Sort.Order.desc("id"));
+        Page<Notification> notifications = repository.findByStatus(
+                status, PageRequest.of(page, size, stableOrder));
 
-        log.info("Fetched {} notifications with status={}", responses.size(), status);
-        return responses;
+        List<NotificationResponse> responses = notifications.getContent().stream()
+                .map(NotificationMapper::toNotificationResponseDTO)
+                .toList();
+
+        log.info("Fetched page {} of {} notifications with status={}",
+                notifications.getNumber(), notifications.getTotalPages(), status);
+        return new PageResponse<>(
+                responses,
+                notifications.getNumber(),
+                notifications.getSize(),
+                notifications.getTotalElements(),
+                notifications.getTotalPages(),
+                notifications.isFirst(),
+                notifications.isLast());
     }
 
     private record ExistingIdempotencyRecord(String requestHash, Long notificationId) {

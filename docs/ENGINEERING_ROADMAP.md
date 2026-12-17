@@ -18,7 +18,7 @@ This roadmap distinguishes the current implementation from the target design. A 
 
 - Java 21, Spring Boot 3.5.0, Maven.
 - Spring Web, Jakarta Validation, Spring Data JPA, Flyway migrations and PostgreSQL driver.
-- API supports creating a notification, retrieving by ID and retrieving notifications by status; channel defaults to EMAIL and may be set to SMS.
+- API on `master` supports creating a notification, retrieving by ID and retrieving notifications by status; pagination and summary-only responses are being implemented for Issue #11 on `feat/pagination-problem-details`.
 - Notification persistence includes channel, lifecycle status, attempt count, retry time, sanitized error metadata, provider message ID, sent timestamp, and created/updated UTC instants.
 - Flyway V1-V7 migrations support fresh databases, baseline/upgrade of the earlier Hibernate-created notification table, durable idempotency, transactional outbox, delivery leases and provider idempotency; Hibernate now uses `ddl-auto=validate`.
 - Notification creation writes a versioned outbox event in the same PostgreSQL transaction. An optional AWS SDK SQS publisher claims events with `FOR UPDATE SKIP LOCKED` leases, propagates correlation/trace context, and retries failed sends; it is disabled until a queue URL is configured.
@@ -166,8 +166,8 @@ The objective is not to maximize tool count or microservice count. It is to demo
 | Transactional outbox and SQS publisher (#8) | PR #21 | **Merged** into `master` as `9801678`; exact PR head passed Java 21 Maven CI, PostgreSQL atomicity/lease tests and LocalStack SQS send/recovery tests | Complete |
 | Idempotent SQS consumer and provider adapter (#9) | PR #22 | **Merged** into `master` as `742180e`; exact PR head passed Java 21 Maven CI, 50 tests, PostgreSQL delivery claims and LocalStack end-to-end worker/fake-provider tests | Complete |
 | Retry policy, retry scheduler, SQS redrive, DLQ capture and audited replay (#10) | PR #23 | **Merged** into `master` as `47e4196`; exact PR head passed Java 21 Maven CI, 66 tests, PostgreSQL V1-V7 and LocalStack retry/redrive/capture/replay tests | Complete |
-| Retry policy, retry scheduler, SQS redrive, DLQ capture and audited replay (#10) | PR #23 | **Merged** into `master` as `47e4196`; exact PR head passed Java 21 Maven CI with 66 tests and PostgreSQL/LocalStack retry, redrive, capture and replay coverage | Complete |
-| Pagination and stable API errors (#11) | Issue #11 | Planned | API contract and tests |
+| Pagination and stable API errors (#11) | `feat/pagination-problem-details` | Implementing bounded page/size status queries, deterministic createdAt/id ordering, a composite index, Problem Details errors with correlation metadata, and summary DTOs that omit recipient/message payloads | Require green Java 21 CI, PostgreSQL pagination/index tests, MockMvc coverage for limits/empty results/invalid filters/error shape, API contract docs and reviewable PR before merge |
+
 | Authentication, tenant isolation and usage controls (#12) | Issue #12 | Planned | Authentication, tenant scoping, quotas and rate limits |
 | Metrics, tracing, health and runbooks (#13) | Issue #13 | Planned; Issue #10 adds a focused retry/DLQ runbook | Metrics, traces, health checks and operational documentation |
 | Containerization and deployment pipeline (#14) | Issue #14 | Planned | Reproducible container and verified deployment pipeline |

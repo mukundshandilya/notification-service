@@ -3,11 +3,15 @@ package com.notification.repository;
 import com.notification.model.Notification;
 import com.notification.model.NotificationStatus;
 import com.notification.dto.NotificationRequest;
+import com.notification.dto.PageResponse;
 import com.notification.exception.IdempotencyConflictException;
 import com.notification.service.NotificationCreationResult;
 import com.notification.service.NotificationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -173,12 +177,58 @@ class NotificationRepositoryIntegrationTest {
         notificationRepository.saveAndFlush(
                 new Notification("pending@example.com", "Pending message", now, now));
 
-        List<Notification> pending =
-                notificationRepository.findByStatus(NotificationStatus.PENDING);
+        Page<Notification> pending =
+                notificationRepository.findByStatus(NotificationStatus.PENDING,
+                        PageRequest.of(0, 10, Sort.by(
+                                Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
 
-        assertThat(pending)
+        assertThat(pending.getContent())
                 .extracting(Notification::getRecipient)
                 .contains("pending@example.com");
+    }
+
+    @Test
+    void paginatesStatusResultsDeterministicallyWhenCreatedAtTies() {
+        Instant sameTimestamp = Instant.parse("2026-12-17T10:00:00Z");
+        Notification first = notificationRepository.saveAndFlush(
+                new Notification("page-one@example.com", "One", sameTimestamp, sameTimestamp));
+        Notification second = notificationRepository.saveAndFlush(
+                new Notification("page-two@example.com", "Two", sameTimestamp, sameTimestamp));
+        Notification third = notificationRepository.saveAndFlush(
+                new Notification("page-three@example.com", "Three", sameTimestamp, sameTimestamp));
+        jdbcTemplate.update("""
+                UPDATE notification SET status = 'DEAD_LETTERED'
+                WHERE id IN (?, ?, ?)
+                """, first.getId(), second.getId(), third.getId());
+
+        PageResponse<com.notification.dto.NotificationResponse> firstPage =
+                notificationService.getNotificationByStatus(NotificationStatus.DEAD_LETTERED, 0, 2);
+        PageResponse<com.notification.dto.NotificationResponse> secondPage =
+                notificationService.getNotificationByStatus(NotificationStatus.DEAD_LETTERED, 1, 2);
+
+        assertThat(firstPage.content()).extracting(com.notification.dto.NotificationResponse::getId)
+                .containsExactly(third.getId(), second.getId());
+        assertThat(secondPage.content()).extracting(com.notification.dto.NotificationResponse::getId)
+                .containsExactly(first.getId());
+        assertThat(firstPage.totalElements()).isEqualTo(3);
+        assertThat(firstPage.totalPages()).isEqualTo(2);
+        assertThat(firstPage.first()).isTrue();
+        assertThat(firstPage.last()).isFalse();
+        assertThat(secondPage.first()).isFalse();
+        assertThat(secondPage.last()).isTrue();
+        assertThat(firstPage.content().get(0).getClass().getDeclaredFields())
+                .noneMatch(field -> field.getName().equals("recipient") || field.getName().equals("message"));
+    }
+
+    @Test
+    void createsCompositeIndexForStatusPagination() {
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM pg_indexes
+                WHERE schemaname = current_schema()
+                  AND tablename = 'notification'
+                  AND indexname = 'idx_notification_status_created_id'
+                """, Integer.class)).isEqualTo(1);
     }
 
     @Test
