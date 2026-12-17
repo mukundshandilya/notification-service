@@ -125,7 +125,7 @@ class TenantIsolationIntegrationTest {
                         .isBetween(1L, 60L));
 
         authenticate(TENANT_B);
-        assertThat(notificationService.createNotification(request("tenant B")).response().getId())
+        assertThat(notificationService.createNotification(request("tenant B")).getId())
                 .isNotNull();
     }
 
