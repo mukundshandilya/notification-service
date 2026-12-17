@@ -13,7 +13,7 @@ import java.net.URI;
 
 @Configuration
 @EnableScheduling
-@ConditionalOnExpression("'\u0024{notification.outbox.publisher.enabled:false}' == 'true' or '\u0024{notification.worker.enabled:false}' == 'true'")
+@ConditionalOnExpression("'${notification.outbox.publisher.enabled:false}' == 'true' or '${notification.worker.enabled:false}' == 'true'")
 public class SqsPublisherConfiguration {
 
     @Bean(destroyMethod = "close")
