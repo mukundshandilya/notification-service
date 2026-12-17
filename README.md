@@ -27,6 +27,7 @@ The current implementation persists notification records; it does **not** yet se
 | API | Spring Web, Jakarta Bean Validation |
 | Persistence | Spring Data JPA, Hibernate |
 | Database | PostgreSQL |
+| Schema migrations | Flyway |
 | Build | Maven |
 | Unit and web tests | JUnit 5, Mockito, AssertJ, MockMvc |
 | Database integration tests | Testcontainers PostgreSQL |
@@ -62,7 +63,7 @@ Base path: `/notifications`
 | `GET` | `/notifications/{id}` | Retrieve a notification by ID |
 | `GET` | `/notifications/status?status=PENDING` | Retrieve notifications by status |
 
-The status query accepts the current `NotificationStatus` enum values: `PENDING`, `SENT`, and `FAILED`.
+The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`.
 
 ### Create notification example
 
@@ -129,7 +130,7 @@ Keep credentials in local environment configuration or a secret manager. Do not 
 ./mvnw spring-boot:run
 ```
 
-The service starts using the configured PostgreSQL connection.
+The service starts using the configured PostgreSQL connection. Flyway applies versioned migrations on startup; Hibernate validates the resulting schema and does not mutate it. Existing databases created by the earlier Hibernate-managed schema are baselined at version 1 and upgraded by the next migration. Back up existing data before applying schema changes.
 
 ## Testing and verification
 
@@ -156,6 +157,9 @@ Docker must be available for tests that start PostgreSQL through Testcontainers.
 - Correlate requests with a validated request ID and clear diagnostic context after each request.
 - Generate persisted timestamps from an injected `Clock` configured to UTC; tests use a fixed clock to verify deterministic timestamp behavior.
 - Prefer database constraints and transactions over in-memory correctness mechanisms.
+- Flyway owns schema evolution; Hibernate runs with `ddl-auto=validate`.
+- Notification timestamps use UTC `Instant` values stored as PostgreSQL `timestamptz`.
+- Lifecycle state changes go through the entity transition guard; terminal states cannot be reopened.
 - Treat queue delivery as at-least-once when asynchronous processing is introduced; consumers must tolerate duplicates.
 - Do not claim exactly-once delivery to an external provider.
 
@@ -173,6 +177,8 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 8. Pagination, authentication, tenancy and usage controls.
 9. Metrics, tracing, health checks and runbooks.
 10. Containerization and deployment pipeline.
+
+The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md).
 
 Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
 
