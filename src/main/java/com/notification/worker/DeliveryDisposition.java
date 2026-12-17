@@ -3,6 +3,7 @@ package com.notification.worker;
 public enum DeliveryDisposition {
     SENT,
     FAILED,
+    RETRY_SCHEDULED,
     ALREADY_TERMINAL,
     ACTIVE_LEASE,
     NOT_READY,
