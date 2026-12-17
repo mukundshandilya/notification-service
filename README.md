@@ -2,7 +2,7 @@
 
 A Java 21 and Spring Boot backend foundation for creating and tracking notifications. The service currently exposes a REST API backed by PostgreSQL. It is being evolved incrementally toward a reliable, asynchronous notification platform.
 
-> **Current maturity:** API, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox, optional AWS SQS publisher/worker and a persistent fake provider with automated tests/CI. A real email/SMS provider, DLQ operations, authentication and production deployment remain planned.
+> **Current maturity:** API, durable lifecycle, Flyway-managed persistence, database-backed idempotency, transactional outbox, optional AWS SQS publisher/worker, database-driven retry scheduling, SQS redrive/DLQ capture and audited replay tooling with automated tests/CI. A real email/SMS provider, authentication and production deployment remain planned.
 
 ## What exists today
 
@@ -12,6 +12,9 @@ A Java 21 and Spring Boot backend foundation for creating and tracking notificat
 - PostgreSQL-backed idempotent notification creation with request fingerprinting, replay detection, payload-mismatch conflicts and a 24-hour key window.
 - Transactional outbox: notification and versioned `notification.created` event commit atomically.
 - Optional AWS SQS publisher using PostgreSQL leases/`SKIP LOCKED`, safe retries and the AWS SDK default credential provider chain.
+- Bounded-concurrency SQS worker with durable processing leases, persistent fake-provider idempotency and graceful shutdown.
+- Database-driven exponential retries with jitter, maximum-attempt terminal state and outbox-based retry dispatch.
+- SQS redrive/DLQ capture with durable records, payload hashes and operator/ticket-audited replay tooling.
 - Request validation and centralized exception handling.
 - Request correlation through the `requestId` response header and logging MDC.
 - Database credentials supplied through environment variables rather than committed source configuration.
@@ -81,9 +84,13 @@ REST API
            |
            v
   provider outcome / notification state
+           |
+           +--> RETRY_SCHEDULED --> retry scheduler --> outbox --> main SQS
+           |
+           +--> DEAD_LETTERED --> outbox --> SQS DLQ --> durable capture/audit
 ```
 
-The fake provider is enabled by default for tests. Real email/SMS provider integration, DLQ redrive, authentication/tenancy and production deployment remain later roadmap work. See the [engineering roadmap](docs/ENGINEERING_ROADMAP.md).
+The fake provider is enabled by default for tests. No real email/SMS provider or production queue is configured, and no AWS stack has been deployed. See the [engineering roadmap](docs/ENGINEERING_ROADMAP.md).
 
 ## API
 
@@ -95,7 +102,7 @@ Base path: `/notifications`
 | `GET` | `/notifications/{id}` | Retrieve a notification by ID |
 | `GET` | `/notifications/status?status=PENDING` | Retrieve notifications by status |
 
-The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`. An optional `Idempotency-Key` header makes repeated POST requests safe.
+The status query accepts `PENDING`, `QUEUED`, `PROCESSING`, `SENT`, `RETRY_SCHEDULED`, `FAILED`, and `DEAD_LETTERED`. An operator-approved DLQ replay can return a `DEAD_LETTERED` notification to `PENDING`; the replay is recorded in the audit table. The create request accepts an optional `channel` (`EMAIL` or `SMS`); it defaults to `EMAIL`. An optional `Idempotency-Key` header makes repeated POST requests safe.
 
 ### Create notification example
 
@@ -149,8 +156,12 @@ The application reads the following settings:
 | `NOTIFICATION_WORKER_ENABLED` | No | `false` |
 | `NOTIFICATION_WORKER_CONCURRENCY` | No | `4` |
 | `NOTIFICATION_WORKER_WAIT_TIME_SECONDS` | No | `10` |
-| `NOTIFICATION_WORKER_VISIBILITY_TIMEOUT_SECONDS` | No | `60` |
+| `NOTIFICATION_WORKER_VISIBILITY_TIMEOUT_SECONDS` | No | `120` |
 | `NOTIFICATION_PROVIDER_TYPE` | No | `fake` |
+| `DLQ_REPLAY_ENABLED` | No | `false` (admin profile only) |
+| `DLQ_REPLAY_ID` | Required for manual replay | No default |
+| `DLQ_REPLAY_OPERATOR` | Required for manual replay | No default |
+| `DLQ_REPLAY_TICKET` | Required for manual replay | No default |
 
 PowerShell:
 
@@ -208,7 +219,7 @@ Docker must be available for tests that start PostgreSQL through Testcontainers.
 - Prefer database constraints and transactions over in-memory correctness mechanisms.
 - Flyway owns schema evolution; Hibernate runs with `ddl-auto=validate`.
 - Notification timestamps use UTC `Instant` values stored as PostgreSQL `timestamptz`.
-- Lifecycle state changes go through the entity transition guard; terminal states cannot be reopened.
+- Lifecycle state changes go through the entity transition guard; terminal states cannot be reopened except through the audited operator-approved dead-letter replay path.
 - Treat queue and external-provider delivery as at-least-once; workers use database claims and provider idempotency where supported.
 - Do not claim exactly-once delivery to an external provider.
 
@@ -222,12 +233,12 @@ The planned delivery sequence is tracked in [docs/ENGINEERING_ROADMAP.md](docs/E
 4. Database-backed idempotent API creation.
 5. Transactional outbox and SQS publishing.
 6. Idempotent worker and provider abstraction (fake provider delivered; real provider pending).
-7. Retry policy, redrive and DLQ recovery.
+7. Retry policy, redrive and DLQ recovery (implemented in Issue #10 branch; merge pending).
 8. Pagination, authentication, tenancy and usage controls.
 9. Metrics, tracing, health checks and runbooks.
 10. Containerization and deployment pipeline.
 
-The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md). Retry ownership, SQS redrive, DLQ diagnosis and audited replay steps are documented in the [Retry and DLQ Runbook](docs/RETRY_AND_DLQ_RUNBOOK.md).
+The lifecycle state model and its transition table are documented in [Notification Lifecycle](docs/NOTIFICATION_LIFECYCLE.md). The request replay and key-retention contract is documented in [API Idempotency](docs/API_IDEMPOTENCY.md). The transactional outbox, event schema, publisher leases and SQS assumptions are documented in [Outbox and SQS](docs/OUTBOX_AND_SQS.md). Worker acknowledgement, provider idempotency and delivery ambiguity are documented in [SQS Worker and Providers](docs/SQS_WORKER_AND_PROVIDERS.md). Retry ownership, SQS redrive, DLQ diagnosis and audited replay steps are documented in the [Retry and DLQ Runbook](docs/RETRY_AND_DLQ.md).
 
 Features will be marked implemented only when code and meaningful tests exist. External integration and deployment claims require their own verification.
 
