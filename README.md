@@ -10,7 +10,7 @@ A Java 21 and Spring Boot backend foundation for creating and tracking notificat
 - REST endpoints to create a notification, retrieve one by ID, and query notifications by status.
 - PostgreSQL persistence using Spring Data JPA.
 - Request validation and centralized exception handling.
-- Request correlation through the \`requestId\` response header and logging MDC.
+- Request correlation through the `requestId` response header and logging MDC.
 - Database credentials supplied through environment variables rather than committed source configuration.
 - Logging designed to avoid writing notification message bodies and recipient details.
 - Automated test foundation: JUnit 5, Mockito, AssertJ, Spring Boot Test/MockMvc and PostgreSQL Testcontainers.
@@ -34,7 +34,7 @@ The current implementation persists notification records; it does **not** yet se
 
 ## Architecture (current)
 
-\`\`\`text
+```text
 Client
   |
   v
@@ -48,35 +48,35 @@ Spring Data JPA
   |
   v
 PostgreSQL
-\`\`\`
+```
 
 The target architecture adds a transactional outbox, AWS SQS, an idempotent worker, provider adapters, retry/DLQ handling, tenant controls and operational telemetry. Those components will be introduced and documented as they become implemented and tested. See the [engineering roadmap](docs/ENGINEERING_ROADMAP.md).
 
 ## API
 
-Base path: \`/notifications\`
+Base path: `/notifications`
 
 | Method | Path | Purpose |
 |---|---|---|
-| \`POST\` | \`/notifications\` | Create a notification record |
-| \`GET\` | \`/notifications/{id}\` | Retrieve a notification by ID |
-| \`GET\` | \`/notifications/status?status=PENDING\` | Retrieve notifications by status |
+| `POST` | `/notifications` | Create a notification record |
+| `GET` | `/notifications/{id}` | Retrieve a notification by ID |
+| `GET` | `/notifications/status?status=PENDING` | Retrieve notifications by status |
 
-The status query accepts the current \`NotificationStatus\` enum values: \`PENDING\`, \`SENT\`, and \`FAILED\`.
+The status query accepts the current `NotificationStatus` enum values: `PENDING`, `SENT`, and `FAILED`.
 
 ### Create notification example
 
-\`\`\`http
+```http
 POST /notifications
 Content-Type: application/json
-\`\`\`
+```
 
-\`\`\`json
+```json
 {
   "recipient": "user@example.com",
   "message": "Your notification message"
 }
-\`\`\`
+```
 
 The API returns the persisted notification representation. This endpoint currently creates a database record; it does not imply that an email or SMS has been delivered.
 
@@ -91,7 +91,7 @@ The API returns the persisted notification representation. This endpoint current
 
 ### 1. Start PostgreSQL
 
-Create a local database (the default connection URL expects a database named \`mydb\`) and a local development user with appropriate privileges.
+Create a local database (the default connection URL expects a database named `mydb`) and a local development user with appropriate privileges.
 
 ### 2. Configure environment variables
 
@@ -99,35 +99,35 @@ The application reads the following settings:
 
 | Variable | Required | Default |
 |---|---|---|
-| \`DB_URL\` | No | \`jdbc:postgresql://localhost:5432/mydb\` |
-| \`DB_USERNAME\` | No | \`dev\` |
-| \`DB_PASSWORD\` | Yes | No default |
+| `DB_URL` | No | `jdbc:postgresql://localhost:5432/mydb` |
+| `DB_USERNAME` | No | `dev` |
+| `DB_PASSWORD` | Yes | No default |
 
 PowerShell:
 
-\`\`\`powershell
+```powershell
 $env:DB_URL = "jdbc:postgresql://localhost:5432/mydb"
 $env:DB_USERNAME = "dev"
 $env:DB_PASSWORD = "<your-local-database-password>"
 ./mvnw spring-boot:run
-\`\`\`
+```
 
 Bash:
 
-\`\`\`bash
+```bash
 export DB_URL="jdbc:postgresql://localhost:5432/mydb"
 export DB_USERNAME="dev"
 export DB_PASSWORD="<your-local-database-password>"
 ./mvnw spring-boot:run
-\`\`\`
+```
 
 Keep credentials in local environment configuration or a secret manager. Do not commit passwords, production secrets, or local environment files. If a credential was ever used against a shared or reachable database, rotate it at the database; removing it from the current source file does not remove it from Git history.
 
 ### 3. Run the application
 
-\`\`\`bash
+```bash
 ./mvnw spring-boot:run
-\`\`\`
+```
 
 The service starts using the configured PostgreSQL connection.
 
@@ -135,9 +135,9 @@ The service starts using the configured PostgreSQL connection.
 
 Run the complete Maven verification lifecycle:
 
-\`\`\`bash
+```bash
 ./mvnw verify
-\`\`\`
+```
 
 The test foundation includes:
 
@@ -178,4 +178,4 @@ Features will be marked implemented only when code and meaningful tests exist. E
 
 ## Contributing
 
-Keep changes focused, add tests for success and failure paths, update this README and the engineering roadmap when behavior or setup changes, and ensure \`./mvnw verify\` passes before proposing a merge.
+Keep changes focused, add tests for success and failure paths, update this README and the engineering roadmap when behavior or setup changes, and ensure `./mvnw verify` passes before proposing a merge.
