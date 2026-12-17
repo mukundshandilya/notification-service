@@ -11,6 +11,9 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
@@ -19,13 +22,19 @@ public class SecurityConfiguration {
 
     @Bean
     JwtDecoder jwtDecoder(
-            @Value("${notification.security.jwt.issuer-uri:}") String issuerUri) {
-        if (issuerUri == null || issuerUri.isBlank()) {
-            return token -> {
-                throw new JwtException("JWT issuer URI is not configured");
-            };
+            @Value("${notification.security.jwt.issuer-uri:}") String issuerUri,
+            @Value("${notification.security.jwt.jwk-set-uri:}") String jwkSetUri) {
+        if (issuerUri != null && !issuerUri.isBlank()) {
+            return JwtDecoders.fromIssuerLocation(issuerUri);
         }
-        return JwtDecoders.fromIssuerLocation(issuerUri);
+        if (jwkSetUri != null && !jwkSetUri.isBlank()) {
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+            decoder.setJwtValidator(JwtValidators.createDefault());
+            return decoder;
+        }
+        return token -> {
+            throw new JwtException("JWT issuer or JWK Set URI is not configured");
+        };
     }
 
     @Bean
