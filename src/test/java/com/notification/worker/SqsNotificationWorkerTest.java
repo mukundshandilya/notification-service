@@ -3,6 +3,7 @@ package com.notification.worker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notification.outbox.NotificationCreatedEvent;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.Message;
@@ -102,8 +103,10 @@ class SqsNotificationWorkerTest {
 
         try {
             worker.processMessage(message);
-            verify(sqsClient).deleteMessage(argThat((software.amazon.awssdk.services.sqs.model.DeleteMessageRequest request) ->
-                    request.receiptHandle().equals("r-retry")));
+            ArgumentCaptor<software.amazon.awssdk.services.sqs.model.DeleteMessageRequest> deleteCaptor =
+                    ArgumentCaptor.forClass(software.amazon.awssdk.services.sqs.model.DeleteMessageRequest.class);
+            verify(sqsClient).deleteMessage(deleteCaptor.capture());
+            assertThat(deleteCaptor.getValue().receiptHandle()).isEqualTo("r-retry");
             verify(sqsClient, never()).changeMessageVisibility(any(
                     software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest.class));
         } finally {
