@@ -62,6 +62,7 @@ class NotificationServiceTest {
 
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
         verify(repository).saveAndFlush(captor.capture());
+        verifyNoInteractions(jdbcTemplate, requestHasher);
         assertThat(captor.getValue().getCreatedAt()).isEqualTo(FIXED_INSTANT);
         assertThat(captor.getValue().getUpdatedAt()).isEqualTo(FIXED_INSTANT);
         assertThat(captor.getValue().getChannel().name()).isEqualTo("EMAIL");
