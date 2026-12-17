@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notification.dto.NotificationRequest;
 import com.notification.model.Notification;
 import com.notification.service.NotificationService;
+import com.notification.worker.NotificationDeliveryService;
+import com.notification.worker.SqsNotificationWorker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.dao.DataAccessException;
 import org.slf4j.MDC;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -73,6 +76,9 @@ class OutboxPublisherIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private NotificationDeliveryService notificationDeliveryService;
+
     @SpyBean
     private OutboxEventRepository outboxRepositorySpy;
 
@@ -131,6 +137,52 @@ class OutboxPublisherIntegrationTest {
         assertThat(event.get("notificationId").asLong()).isEqualTo(notification.getId());
         assertThat(event.get("correlationId").asText()).isEqualTo("outbox-correlation-1");
         assertThat(event.get("traceparent").asText()).isEqualTo(traceparent);
+    }
+
+    @Test
+    void endToEndApiOutboxSqsWorkerAndFakeProviderCompletesDelivery() throws Exception {
+        NotificationRequest request = request("worker-e2e@example.com");
+        var notification = notificationService.createNotification(request);
+
+        OutboxPublisher publisher = publisher(sqsClient);
+        assertThat(publisher.publishBatch(10)).isEqualTo(1);
+
+        var received = sqsClient.receiveMessage(ReceiveMessageRequest.builder()
+                .queueUrl(queueUrl)
+                .maxNumberOfMessages(1)
+                .waitTimeSeconds(1)
+                .build());
+        assertThat(received.messages()).hasSize(1);
+
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(0);
+        executor.initialize();
+        try {
+            SqsNotificationWorker worker = new SqsNotificationWorker(
+                    sqsClient, notificationDeliveryService, objectMapper, executor,
+                    queueUrl, 0, 60, 1);
+            worker.processMessage(received.messages().get(0));
+        } finally {
+            executor.shutdown();
+            assertThat(executor.getThreadPoolExecutor().awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(outboxStatus(notification.getId())).isEqualTo("PUBLISHED");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM notification WHERE id = ?", String.class, notification.getId()))
+                .isEqualTo("SENT");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM provider_delivery WHERE notification_id = ?",
+                Integer.class, notification.getId())).isEqualTo(1);
+
+        var duplicateOutcome = notificationDeliveryService.processNotification(notification.getId());
+        assertThat(duplicateOutcome.disposition()).isEqualTo(
+                com.notification.worker.DeliveryDisposition.ALREADY_TERMINAL);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM provider_delivery WHERE notification_id = ?",
+                Integer.class, notification.getId())).isEqualTo(1);
     }
 
     @Test
