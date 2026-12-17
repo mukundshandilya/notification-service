@@ -24,6 +24,10 @@ SET message = COALESCE(message, ''),
     created_at = COALESCE(created_at, CURRENT_TIMESTAMP),
     updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP);
 
+UPDATE notification
+SET sent_at = updated_at
+WHERE status = 'SENT' AND sent_at IS NULL;
+
 ALTER TABLE notification
     ALTER COLUMN recipient SET NOT NULL,
     ALTER COLUMN message SET NOT NULL,
