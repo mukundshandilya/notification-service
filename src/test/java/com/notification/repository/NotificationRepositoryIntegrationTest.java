@@ -103,20 +103,22 @@ class NotificationRepositoryIntegrationTest {
                 .load()
                 .migrate();
 
-        try (Connection connection = DriverManager.getConnection(postgres.getJdbcUrl() + "?currentSchema=" + schema, postgres.getUsername(), postgres.getPassword());
-             Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery("SELECT status, channel, sent_at, (SELECT data_type FROM information_schema.columns WHERE table_schema = 'legacy_upgrade_test' AND table_name = 'notification' AND column_name = 'created_at') AS created_at_type FROM notification WHERE recipient = 'legacy@example.com'")) {
+        try (Connection connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+             Statement statement = connection.createStatement()) {
+            statement.execute("SET search_path TO " + schema);
+            try (ResultSet result = statement.executeQuery("SELECT status, channel, sent_at, (SELECT data_type FROM information_schema.columns WHERE table_schema = 'legacy_upgrade_test' AND table_name = 'notification' AND column_name = 'created_at') AS created_at_type FROM notification WHERE recipient = 'legacy@example.com'")) {
             assertThat(result.next()).isTrue();
             assertThat(result.getString("status")).isEqualTo("SENT");
             assertThat(result.getString("channel")).isEqualTo("EMAIL");
             assertThat(result.getTimestamp("sent_at")).isNotNull();
             assertThat(result.getString("created_at_type")).isEqualTo("timestamp with time zone");
+            }
         }
     }
     @Test
     void migrationCreatesLifecycleIndex() {
         Integer indexCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_notification_status_next_attempt'",
+                "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'idx_notification_status_next_attempt'",
                 Integer.class);
         assertThat(indexCount).isEqualTo(1);
     }
