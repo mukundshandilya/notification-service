@@ -69,13 +69,13 @@ class NotificationServiceTest {
         service = new NotificationService(repository, jdbcTemplate,
                 Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC), requestHasher, outboxEventRepository,
                 tenantContext, tenantRateLimiter, tenantQuotaService);
-        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         notification = new Notification("user@example.com", "Hello", FIXED_INSTANT, FIXED_INSTANT);
         notification.setId(42L);
     }
 
     @Test
     void createNotificationPersistsAndReturnsPendingNotificationWithUtcTimestamps() {
+        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         when(repository.saveAndFlush(any(Notification.class))).thenReturn(notification);
 
         NotificationRequest request = new NotificationRequest();
@@ -108,6 +108,7 @@ class NotificationServiceTest {
     }
     @Test
     void getNotificationReturnsExistingNotification() {
+        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         when(repository.findByIdAndTenantId(42L, TENANT_ID)).thenReturn(Optional.of(notification));
 
         NotificationResponse response = service.getNotification(42L);
@@ -118,6 +119,7 @@ class NotificationServiceTest {
 
     @Test
     void getNotificationThrowsWhenRecordDoesNotExist() {
+        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         when(repository.findByIdAndTenantId(404L, TENANT_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getNotification(404L))
@@ -126,6 +128,7 @@ class NotificationServiceTest {
 
     @Test
     void getNotificationByStatusReturnsEmptyPageWhenNoRecordsMatch() {
+        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         when(repository.findByStatusAndTenantId(eq(NotificationStatus.FAILED), eq(TENANT_ID), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
@@ -143,6 +146,7 @@ class NotificationServiceTest {
 
     @Test
     void statusPageUsesDeterministicCreatedAtAndIdDescendingOrder() {
+        when(tenantContext.currentTenantId()).thenReturn(TENANT_ID);
         Notification olderId = new Notification("one@example.com", "One", FIXED_INSTANT, FIXED_INSTANT);
         olderId.setId(10L);
         Notification newerId = new Notification("two@example.com", "Two", FIXED_INSTANT, FIXED_INSTANT);
