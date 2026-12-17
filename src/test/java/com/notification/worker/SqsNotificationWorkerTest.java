@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.Message;
+import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse;
 
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.*;
 
 class SqsNotificationWorkerTest {
@@ -100,9 +102,11 @@ class SqsNotificationWorkerTest {
 
         try {
             worker.processMessage(message);
-            verify(sqsClient).changeMessageVisibility(argThat(request ->
-                    request.visibilityTimeout() == 25
-                            && request.receiptHandle().equals("r-active")));
+            ArgumentCaptor<ChangeMessageVisibilityRequest> visibilityCaptor =
+                    ArgumentCaptor.forClass(ChangeMessageVisibilityRequest.class);
+            verify(sqsClient).changeMessageVisibility(visibilityCaptor.capture());
+            assertThat(visibilityCaptor.getValue().visibilityTimeout()).isEqualTo(25);
+            assertThat(visibilityCaptor.getValue().receiptHandle()).isEqualTo("r-active");
             verify(sqsClient, never()).deleteMessage(any(software.amazon.awssdk.services.sqs.model.DeleteMessageRequest.class));
         } finally {
             executor.shutdown();
