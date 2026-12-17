@@ -13,7 +13,7 @@ import java.net.URI;
 
 @Configuration
 @EnableScheduling
-@ConditionalOnExpression("'${notification.outbox.publisher.enabled:false}' == 'true' or '${notification.worker.enabled:false}' == 'true' or '${notification.dlq.replay.enabled:false}' == 'true'")
+@ConditionalOnExpression("'${notification.outbox.publisher.enabled:false}' == 'true' or '${notification.worker.enabled:false}' == 'true' or '${notification.worker.dlq-capture-enabled:false}' == 'true' or '${notification.dlq.replay.enabled:false}' == 'true'")
 public class SqsPublisherConfiguration {
 
     @Bean(destroyMethod = "close")
