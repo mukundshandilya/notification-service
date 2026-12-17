@@ -61,7 +61,7 @@ class NotificationServiceTest {
         NotificationResponse response = service.createNotification(request);
 
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(repository).save(captor.capture());
+        verify(repository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getCreatedAt()).isEqualTo(FIXED_INSTANT);
         assertThat(captor.getValue().getUpdatedAt()).isEqualTo(FIXED_INSTANT);
         assertThat(captor.getValue().getChannel().name()).isEqualTo("EMAIL");
