@@ -86,5 +86,5 @@ jobs:
           ]
 
           with open(Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]), "a", encoding="utf-8") as output:
-              output.write("\\n".join(summary) + "\\n")
+              output.write("\n".join(summary) + "\n")
           PY
