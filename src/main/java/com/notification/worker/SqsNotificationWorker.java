@@ -49,7 +49,7 @@ public class SqsNotificationWorker {
             ThreadPoolTaskExecutor notificationWorkerExecutor,
             @Value("${notification.outbox.queue-url:}") String queueUrl,
             @Value("${notification.worker.wait-time-seconds:10}") int waitTimeSeconds,
-            @Value("${notification.worker.visibility-timeout-seconds:60}") int visibilityTimeoutSeconds,
+            @Value("${notification.worker.visibility-timeout-seconds:120}") int visibilityTimeoutSeconds,
             @Value("${notification.worker.concurrency:4}") int concurrency) {
         if (queueUrl == null || queueUrl.isBlank()) {
             throw new IllegalStateException(
@@ -126,7 +126,8 @@ public class SqsNotificationWorker {
 
         if (event.eventId() == null
                 || event.notificationId() == null
-                || !"notification.created".equals(event.eventType())
+                || !("notification.created".equals(event.eventType())
+                    || "notification.retry_scheduled".equals(event.eventType()))
                 || event.schemaVersion() != 1
                 || event.correlationId() == null
                 || event.correlationId().isBlank()) {
@@ -143,9 +144,9 @@ public class SqsNotificationWorker {
         try {
             DeliveryProcessingResult result = deliveryService.processNotification(event.notificationId());
             switch (result.disposition()) {
-                case SENT, FAILED, ALREADY_TERMINAL -> acknowledge(message);
-                case ACTIVE_LEASE, NOT_READY, RETRY_SCHEDULED ->
-                        defer(message, result.visibilityDelaySeconds());
+                case SENT, FAILED, DEAD_LETTERED, ALREADY_TERMINAL, RETRY_SCHEDULED ->
+                        acknowledge(message);
+                case ACTIVE_LEASE, NOT_READY -> defer(message, result.visibilityDelaySeconds());
                 case NOT_FOUND -> defer(message, 30);
             }
         } finally {

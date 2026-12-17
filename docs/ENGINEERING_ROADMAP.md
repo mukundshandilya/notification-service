@@ -27,7 +27,7 @@ This roadmap distinguishes the current implementation from the target design. A 
 - Basic DTO/mapper/service/repository separation exists.
 - A servlet filter creates/propagates requestId and places it in SLF4J MDC.
 - Basic controller validation and exception handling exist.
-- Current `master` includes durable lifecycle persistence, PostgreSQL-backed idempotency, transactional outbox/SQS publishing, and an opt-in bounded-concurrency SQS worker with durable processing leases and a persistent fake provider. Publisher and worker are configuration-gated and require a queue URL; this is not evidence of a deployed AWS environment. A real email/SMS provider, database-driven retry scheduling, SQS redrive/DLQ, tenant authentication, pagination, full observability and deployment remain planned or in progress.
+- Current `master` includes durable lifecycle persistence, PostgreSQL-backed idempotency, transactional outbox/SQS publishing, and an opt-in bounded-concurrency SQS worker with durable processing leases and a persistent fake provider. Publisher and worker are configuration-gated and require a queue URL; this is not evidence of a deployed AWS environment. Retry scheduling, SQS redrive/DLQ capture and audited replay are being developed on `feat/retry-dlq-resilience` for Issue #10 and are not yet merged to `master`. A real email/SMS provider, tenant authentication, pagination, full observability and deployment remain planned or in progress.
 - The original placeholder AppTest has been replaced by a JUnit 5 test foundation with service unit tests, MockMvc tests, PostgreSQL Testcontainers tests and Java 21 Maven CI. PR #16 was merged into `master` on 2026-12-17 as commit `86a7767`; the master Java CI run passed.
 - PR #18 (`feat/security-config-logging-master`) merged into `master` as `1dc650c` after Java 21 Maven verification passed on the final PR head. It provides environment-backed database configuration, safer logging, correlation ID validation, MDC cleanup, and an injectable UTC clock with deterministic tests. The previously committed credential was confirmed by the user to have been used only for local development; no shared-environment rotation was required. PR #17 remains closed as superseded.
 
@@ -155,16 +155,21 @@ For each major feature, capture:
 The objective is not to maximize tool count or microservice count. It is to demonstrate correctness, reliability and engineering judgment.
 
 
-## Active delivery status (2026-12-17, refreshed after master inspection)
+## Active delivery status (2026-12-17, verified against GitHub)
 
 | Work item | Branch / PR | Current state | Exit criteria |
 |---|---|---|---|
-| Test foundation (#5) | #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
+| Test foundation (#5) | PR #16 | **Merged** into `master` as `86a7767`; Java 21 Maven verify passed on master | Complete |
 | Security/config/logging (#4) | PR #18 | **Merged** into `master` as `1dc650c`; Java 21 Maven verification passed on final PR head | Complete |
 | Durable lifecycle and migrations (#6) | PR #19 | **Merged** into `master` as `6de0e0e`; exact PR head passed Java 21 Maven CI and PostgreSQL Testcontainers fresh/upgrade tests | Complete |
 | Database-backed idempotency (#7) | PR #20 | **Merged** into `master` as `b26722e`; exact PR head passed Java 21 Maven CI and PostgreSQL replay/mismatch/concurrency/expiry tests | Complete |
 | Transactional outbox and SQS publisher (#8) | PR #21 | **Merged** into `master` as `9801678`; exact PR head passed Java 21 Maven CI, PostgreSQL atomicity/lease tests and LocalStack SQS send/recovery tests | Complete |
 | Idempotent SQS consumer and provider adapter (#9) | PR #22 | **Merged** into `master` as `742180e`; exact PR head passed Java 21 Maven CI, 50 tests, PostgreSQL delivery claims and LocalStack end-to-end worker/fake-provider tests | Complete |
-| Idempotent SQS consumer and provider adapter (#9) | PR #22 | Implementation in progress; V5 delivery leases, persistent fake-provider idempotency, bounded worker and end-to-end tests are being added; CI pending | Do not merge until API-to-SQS-to-worker-to-provider flow, ack rules, concurrency and shutdown pass |
+| Retry policy, retry scheduler, SQS redrive, DLQ capture and audited replay (#10) | `feat/retry-dlq-resilience` | Implementation and integration coverage are in progress; no PR is ready yet. CI has exposed and is being used to fix integration/configuration issues. | Require green Java 21 Maven CI on final head, PostgreSQL + LocalStack retry/DLQ/replay tests, operator runbook, README/config docs and reviewable PR before merge |
+| Pagination and stable API errors (#11) | Issue #11 | Planned | API contract and tests |
+| Authentication, tenant isolation and usage controls (#12) | Issue #12 | Planned | Authentication, tenant scoping, quotas and rate limits |
+| Metrics, tracing, health and runbooks (#13) | Issue #13 | Planned; Issue #10 adds a focused retry/DLQ runbook | Metrics, traces, health checks and operational documentation |
+| Containerization and deployment pipeline (#14) | Issue #14 | Planned | Reproducible container and verified deployment pipeline |
+| Architecture decisions and failure-mode guide (#15) | Issue #15 | Planned | ADRs, diagrams and documented failure modes |
 
 PR #17 is closed and superseded by PR #18. PR #18 starts from the current `master` baseline and contains no duplicate test-framework changes. Never rewrite published Git history as a substitute for credential rotation.

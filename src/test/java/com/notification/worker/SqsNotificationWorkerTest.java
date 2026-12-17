@@ -3,6 +3,7 @@ package com.notification.worker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notification.outbox.NotificationCreatedEvent;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.Message;
@@ -73,6 +74,42 @@ class SqsNotificationWorkerTest {
             verify(sqsClient, times(1)).receiveMessage(any(ReceiveMessageRequest.class));
         } finally {
             release.countDown();
+            executor.shutdown();
+            assertThat(executor.getThreadPoolExecutor().awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void acknowledgesOriginalMessageAfterRetryStateIsDurablyScheduled() throws Exception {
+        SqsClient sqsClient = mock(SqsClient.class);
+        NotificationDeliveryService deliveryService = mock(NotificationDeliveryService.class);
+        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(0);
+        executor.initialize();
+
+        String body = objectMapper.writeValueAsString(new NotificationCreatedEvent(
+                UUID.randomUUID(), "notification.created", 1, 44L,
+                "correlation-test", null, Instant.parse("2026-12-17T10:00:00Z")));
+        Message message = message("m-retry", "r-retry", body);
+        when(deliveryService.processNotification(44L))
+                .thenReturn(new DeliveryProcessingResult(DeliveryDisposition.RETRY_SCHEDULED, 1));
+
+        SqsNotificationWorker worker = new SqsNotificationWorker(
+                sqsClient, deliveryService, objectMapper, executor,
+                "http://localhost/queue", 0, 120, 1);
+
+        try {
+            worker.processMessage(message);
+            ArgumentCaptor<software.amazon.awssdk.services.sqs.model.DeleteMessageRequest> deleteCaptor =
+                    ArgumentCaptor.forClass(software.amazon.awssdk.services.sqs.model.DeleteMessageRequest.class);
+            verify(sqsClient).deleteMessage(deleteCaptor.capture());
+            assertThat(deleteCaptor.getValue().receiptHandle()).isEqualTo("r-retry");
+            verify(sqsClient, never()).changeMessageVisibility(any(
+                    software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest.class));
+        } finally {
             executor.shutdown();
             assertThat(executor.getThreadPoolExecutor().awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         }

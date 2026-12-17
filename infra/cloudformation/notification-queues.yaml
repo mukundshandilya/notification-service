@@ -1,0 +1,43 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Standard SQS queues for the notification service with a redrive DLQ.
+
+Resources:
+  NotificationDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-notifications-dlq'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  NotificationQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-notifications'
+      VisibilityTimeout: 120
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt NotificationDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+Outputs:
+  NotificationQueueUrl:
+    Description: Main notification event queue URL.
+    Value: !Ref NotificationQueue
+    Export:
+      Name: !Sub '${AWS::StackName}-NotificationQueueUrl'
+
+  NotificationQueueArn:
+    Description: Main notification event queue ARN.
+    Value: !GetAtt NotificationQueue.Arn
+
+  NotificationDeadLetterQueueUrl:
+    Description: Notification dead-letter queue URL.
+    Value: !Ref NotificationDeadLetterQueue
+    Export:
+      Name: !Sub '${AWS::StackName}-NotificationDeadLetterQueueUrl'
+
+  NotificationDeadLetterQueueArn:
+    Description: Notification dead-letter queue ARN.
+    Value: !GetAtt NotificationDeadLetterQueue.Arn

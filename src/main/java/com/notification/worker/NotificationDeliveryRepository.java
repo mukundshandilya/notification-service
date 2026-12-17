@@ -151,6 +151,76 @@ public class NotificationDeliveryRepository {
         return updated == 1;
     }
 
+
+    public boolean markDeadLettered(
+            Long notificationId,
+            UUID lockToken,
+            String errorCode,
+            String safeErrorDetail,
+            Instant updatedAt) {
+        int updated = jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'DEAD_LETTERED',
+                    next_attempt_at = NULL,
+                    updated_at = ?,
+                    last_error_code = ?,
+                    last_error_detail = ?,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ? AND status = 'PROCESSING' AND delivery_lock_token = ?
+                """,
+                Timestamp.from(updatedAt),
+                truncate(errorCode, 100),
+                truncate(safeErrorDetail, 1000),
+                notificationId,
+                lockToken);
+        return updated == 1;
+    }
+
+
+    public boolean markDeadLetteredFromQueue(
+            Long notificationId,
+            String failureCode,
+            String safeFailureDetail,
+            Instant updatedAt) {
+        int updated = jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'DEAD_LETTERED',
+                    next_attempt_at = NULL,
+                    updated_at = ?,
+                    last_error_code = ?,
+                    last_error_detail = ?,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ?
+                  AND status NOT IN ('SENT', 'FAILED', 'DEAD_LETTERED')
+                """,
+                Timestamp.from(updatedAt),
+                truncate(failureCode, 100),
+                truncate(safeFailureDetail, 1000),
+                notificationId);
+        return updated == 1;
+    }
+
+
+    public boolean resetDeadLetteredForReplay(Long notificationId, Instant updatedAt) {
+        int updated = jdbcTemplate.update("""
+                UPDATE notification
+                SET status = 'PENDING',
+                    attempt_count = 0,
+                    next_attempt_at = NULL,
+                    updated_at = ?,
+                    last_error_code = NULL,
+                    last_error_detail = NULL,
+                    delivery_lease_until = NULL,
+                    delivery_lock_token = NULL
+                WHERE id = ? AND status IN ('DEAD_LETTERED', 'PENDING')
+                """,
+                Timestamp.from(updatedAt),
+                notificationId);
+        return updated == 1;
+    }
+
     private String truncate(String value, int maxLength) {
         if (value == null) {
             return null;

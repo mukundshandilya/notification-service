@@ -34,13 +34,18 @@ class NotificationDeliveryServiceTest {
     @Mock
     private NotificationProvider provider;
 
+    @Mock
+    private NotificationDeadLetterService deadLetterService;
+
     private NotificationDeliveryService service;
     private ClaimedNotification claimed;
 
     @BeforeEach
     void setUp() {
+        RetryPolicy retryPolicy = new RetryPolicy(3, 1_000, 30_000, true, () -> 0.5);
         service = new NotificationDeliveryService(
-                repository, List.of(provider), Clock.fixed(NOW, ZoneOffset.UTC));
+                repository, List.of(provider), Clock.fixed(NOW, ZoneOffset.UTC),
+                retryPolicy, deadLetterService);
         claimed = new ClaimedNotification(
                 42L, "user@example.com", "Hello", NotificationChannel.EMAIL, 1, UUID.randomUUID());
     }
@@ -66,14 +71,14 @@ class NotificationDeliveryServiceTest {
         when(provider.send(any())).thenThrow(
                 new TransientProviderException("TEMPORARY_UNAVAILABLE", "Provider temporarily unavailable"));
         when(repository.markRetryScheduled(
-                eq(42L), eq(claimed.lockToken()), eq(NOW.plusSeconds(30)),
+                eq(42L), eq(claimed.lockToken()), eq(NOW.plusMillis(1_000)),
                 eq("TEMPORARY_UNAVAILABLE"), eq("Provider temporarily unavailable"), eq(NOW)))
                 .thenReturn(true);
 
         DeliveryProcessingResult result = service.processNotification(42L);
 
         assertThat(result.disposition()).isEqualTo(DeliveryDisposition.RETRY_SCHEDULED);
-        assertThat(result.visibilityDelaySeconds()).isEqualTo(30);
+        assertThat(result.visibilityDelaySeconds()).isEqualTo(1);
     }
 
     @Test
@@ -93,6 +98,26 @@ class NotificationDeliveryServiceTest {
 
     private void stubClaim() {
         when(repository.claim(eq(42L), eq(NOW), any())).thenReturn(Optional.of(claimed));
+    }
+
+    @Test
+    void transientFailureAtMaxAttemptsMovesNotificationToDeadLettered() {
+        ClaimedNotification finalAttempt = new ClaimedNotification(
+                42L, "user@example.com", "Hello", NotificationChannel.EMAIL, 3, UUID.randomUUID());
+        when(repository.claim(eq(42L), eq(NOW), any())).thenReturn(Optional.of(finalAttempt));
+        when(provider.supports(NotificationChannel.EMAIL)).thenReturn(true);
+        when(provider.send(any())).thenThrow(
+                new TransientProviderException("TEMPORARY_UNAVAILABLE", "Provider remains unavailable"));
+        when(deadLetterService.markDeadLettered(
+                42L, finalAttempt.lockToken(), 3, "RETRY_EXHAUSTED",
+                "Retry limit reached; last provider failure TEMPORARY_UNAVAILABLE: Provider remains unavailable", NOW))
+                .thenReturn(true);
+
+        DeliveryProcessingResult result = service.processNotification(42L);
+
+        assertThat(result.disposition()).isEqualTo(DeliveryDisposition.DEAD_LETTERED);
+        verify(repository, never()).markRetryScheduled(
+                anyLong(), any(), any(), anyString(), anyString(), any());
     }
 
     @Test

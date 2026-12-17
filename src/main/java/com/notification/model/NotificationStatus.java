@@ -14,13 +14,13 @@ public enum NotificationStatus {
     DEAD_LETTERED;
 
     private static final Map<NotificationStatus, Set<NotificationStatus>> TRANSITIONS = Map.of(
-            PENDING, EnumSet.of(QUEUED, PROCESSING, FAILED),
+            PENDING, EnumSet.of(QUEUED, PROCESSING, FAILED, DEAD_LETTERED),
             QUEUED, EnumSet.of(PROCESSING, FAILED, DEAD_LETTERED),
             PROCESSING, EnumSet.of(SENT, RETRY_SCHEDULED, FAILED, DEAD_LETTERED),
             RETRY_SCHEDULED, EnumSet.of(QUEUED, PROCESSING, FAILED, DEAD_LETTERED),
             SENT, EnumSet.noneOf(NotificationStatus.class),
             FAILED, EnumSet.noneOf(NotificationStatus.class),
-            DEAD_LETTERED, EnumSet.noneOf(NotificationStatus.class)
+            DEAD_LETTERED, EnumSet.of(PENDING)
     );
 
     public boolean canTransitionTo(NotificationStatus target) {
