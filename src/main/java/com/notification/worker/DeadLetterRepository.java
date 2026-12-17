@@ -62,17 +62,26 @@ public class DeadLetterRepository {
         return ids.get(0);
     }
 
-    public DeadLetterReplayRecord claimForReplay(UUID deadLetterId) {
+    public DeadLetterReplayRecord claimForReplay(UUID deadLetterId, Instant now, java.time.Duration lease) {
+        UUID lockToken = UUID.randomUUID();
         List<DeadLetterReplayRecord> records = jdbcTemplate.query("""
                 UPDATE dead_letter_record
-                SET status = 'REPLAYING'
-                WHERE id = ? AND status = 'OPEN'
-                RETURNING id, raw_payload
+                SET status = 'REPLAYING',
+                    replay_lock_token = ?,
+                    replay_lease_until = ?
+                WHERE id = ?
+                  AND (status = 'OPEN'
+                       OR (status = 'REPLAYING' AND replay_lease_until <= ?))
+                RETURNING id, raw_payload, replay_lock_token
                 """,
                 (resultSet, rowNumber) -> new DeadLetterReplayRecord(
                         resultSet.getObject("id", UUID.class),
-                        resultSet.getString("raw_payload")),
-                deadLetterId);
+                        resultSet.getString("raw_payload"),
+                        resultSet.getObject("replay_lock_token", UUID.class)),
+                lockToken,
+                Timestamp.from(now.plus(lease)),
+                deadLetterId,
+                Timestamp.from(now));
         return records.stream().findFirst().orElse(null);
     }
 
@@ -99,12 +108,13 @@ public class DeadLetterRepository {
         return auditId;
     }
 
-    public boolean completeReplay(UUID deadLetterId, UUID auditId, Instant now) {
+    public boolean completeReplay(UUID deadLetterId, UUID lockToken, UUID auditId, Instant now) {
         int recordUpdated = jdbcTemplate.update("""
                 UPDATE dead_letter_record
-                SET status = 'REPLAYED', resolved_at = ?
-                WHERE id = ? AND status = 'REPLAYING'
-                """, Timestamp.from(now), deadLetterId);
+                SET status = 'REPLAYED', resolved_at = ?,
+                    replay_lock_token = NULL, replay_lease_until = NULL
+                WHERE id = ? AND status = 'REPLAYING' AND replay_lock_token = ?
+                """, Timestamp.from(now), deadLetterId, lockToken);
         if (recordUpdated != 1) {
             return false;
         }
@@ -116,12 +126,12 @@ public class DeadLetterRepository {
         return true;
     }
 
-    public void failReplay(UUID deadLetterId, UUID auditId, String failureCode, Instant now) {
+    public void failReplay(UUID deadLetterId, UUID lockToken, UUID auditId, String failureCode, Instant now) {
         jdbcTemplate.update("""
                 UPDATE dead_letter_record
-                SET status = 'OPEN'
-                WHERE id = ? AND status = 'REPLAYING'
-                """, deadLetterId);
+                SET status = 'OPEN', replay_lock_token = NULL, replay_lease_until = NULL
+                WHERE id = ? AND status = 'REPLAYING' AND replay_lock_token = ?
+                """, deadLetterId, lockToken);
         jdbcTemplate.update("""
                 UPDATE dead_letter_audit
                 SET result = 'FAILED', failure_code = ?, completed_at = ?
