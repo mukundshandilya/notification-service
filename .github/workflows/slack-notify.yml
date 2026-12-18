@@ -4,18 +4,25 @@ on:
   push:
     branches:
       - master
-  pull_request: {}
-  issues: {}
-  issue_comment: {}
-  release: {}
-  create: {}
-  delete: {}
-  fork: {}
-  watch: {}
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issues:
+    types: [opened, closed]
+  issue_comment:
+    types: [created]
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: slack-notify-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
       - name: Send Slack Notification
         run: |
@@ -36,6 +43,6 @@ jobs:
             MESSAGE="$MESSAGE\nRelease: ${{ github.event.release.tag_name }}\nURL: ${{ github.event.release.html_url }}"
           fi
 
-          curl -X POST -H 'Content-type: application/json' \
-          --data "{\"text\":\"$MESSAGE\"}" \
+          curl --fail --silent --show-error --max-time 10 -X POST -H 'Content-type: application/json' \
+          --data "{\\"text\\":\\"$MESSAGE\\"}" \
           "${{ secrets.SLACK_WEBHOOK_URL }}"
