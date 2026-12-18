@@ -44,5 +44,5 @@ jobs:
           fi
 
           curl --fail --silent --show-error --max-time 10 -X POST -H 'Content-type: application/json' \
-          --data "{\\"text\\":\\"$MESSAGE\\"}" \
+          --data "{\"text\":\"$MESSAGE\"}" \
           "${{ secrets.SLACK_WEBHOOK_URL }}"
