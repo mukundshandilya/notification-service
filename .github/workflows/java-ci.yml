@@ -2,9 +2,16 @@ name: Java CI
 
 on:
   push:
-    branches: [ master, "chore/**", "feat/**", "feature/**", "fix/**" ]
+    branches: [ master ]
   pull_request:
     branches: [ master ]
+  workflow_dispatch:
+
+# Keep only the newest run for a branch/PR. Superseded commits do not need
+# to consume another full Maven verification slot.
+concurrency:
+  group: java-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,6 +20,7 @@ jobs:
   test:
     name: Build and test (Java 21)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
