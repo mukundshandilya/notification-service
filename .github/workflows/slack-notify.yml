@@ -1,41 +1,184 @@
-name: Slack Notification
+name: GitHub Activity Notifications
 
 on:
   push:
     branches:
-      - master
-  pull_request: {}
-  issues: {}
-  issue_comment: {}
-  release: {}
+      - '**'
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft, closed, review_requested, review_request_removed]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  issues:
+    types: [opened, edited, reopened, closed]
+  issue_comment:
+    types: [created, edited]
+  release:
+    types: [published, prereleased]
   create: {}
   delete: {}
-  fork: {}
-  watch: {}
+  workflow_run:
+    # Must match the actual workflow name in .github/workflows/java-ci.yml.
+    workflows: ["Java CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - name: Send Slack Notification
+      - name: Format and send Git activity notification
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+          SERVER_URL: ${{ github.server_url }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          MESSAGE="🔥 GitHub Event\n\n          Repository: ${{ github.repository }}\n          Actor: ${{ github.actor }}\n          Event: ${{ github.event_name }}\n          Ref: ${{ github.ref }}"
-          if [ "${{ github.event_name }}" = "push" ]; then
-            MESSAGE="$MESSAGE\nCommit: ${{ github.event.head_commit.message }}"
-          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const type = process.env.EVENT_NAME;
+          const repo = process.env.REPOSITORY;
+          const actor = process.env.ACTOR;
+          const server = process.env.SERVER_URL;
+          const clean = (v, n = 600) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '‹').replace(/>/g, '›').replace(/@/g, '＠').replace(/\s+/g, ' ').trim().slice(0, n);
+          const sha = v => v ? String(v).slice(0, 12) : 'n/a';
+          const out = [];
+          const heading = (emoji, label) => out.push(`${emoji} *${clean(label, 160)}*`, `*${repo}* · by ${clean(actor, 80)}`, '');
+          const field = (label, value) => { if (value !== undefined && value !== null && value !== '') out.push(`*${label}:* ${value}`); };
 
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            MESSAGE="$MESSAGE\nPR: ${{ github.event.pull_request.title }}\nURL: ${{ github.event.pull_request.html_url }}"
-          fi
+          if (type === 'push') {
+            const commits = event.commits || [];
+            const branch = (event.ref || '').replace('refs/heads/', '');
+            heading('📝', 'Git push / commit update');
+            field('Branch', `\`${clean(branch, 140)}\``);
+            field('Commit count', commits.length);
+            field('Range', `\`${sha(event.before)}\` → \`${sha(event.after)}\``);
+            out.push('', '*Commit summary*');
+            for (const c of commits.slice(0, 8)) out.push(`• \`${sha(c.id)}\` ${clean(c.message, 180)} — ${clean(c.author?.name || c.committer?.name, 60)}`);
+            if (commits.length > 8) out.push(`• …and ${commits.length - 8} more commits`);
+            field('Compare', event.compare);
+            field('History', `${server}/${repo}/commits/${encodeURIComponent(branch)}`);
+          } else if (type === 'pull_request') {
+            const p = event.pull_request || {};
+            heading('🔀', `Pull request · ${event.action || 'updated'}`);
+            field('PR', `<${p.html_url}|#${p.number} · ${clean(p.title, 180)}>`);
+            field('State', `${p.merged ? 'Merged' : clean(p.state || 'open')} · ${p.draft ? 'Draft' : 'Ready for review'}`);
+            field('Branches', `\`${clean(p.head?.ref, 100)}\` → \`${clean(p.base?.ref, 100)}\``);
+            field('Author', clean(p.user?.login, 80));
+            field('Changes', `${p.changed_files ?? 0} files · +${p.additions ?? 0} / -${p.deletions ?? 0}`);
+            field('Commits', p.commits);
+            field('Head SHA', `\`${sha(p.head?.sha)}\``);
+            const body = clean(p.body, 700);
+            if (body) out.push('', '*Description / summary*', body);
+            field('PR details', p.html_url);
+          } else if (type === 'workflow_run') {
+            const r = event.workflow_run || {};
+            const status = r.conclusion || r.status || 'unknown';
+            heading(status === 'success' ? '✅' : status === 'cancelled' ? '⏹️' : '🚨', `Java CI · ${status.toUpperCase()}`);
+            field('Workflow', clean(r.name, 120));
+            field('Branch', `\`${clean(r.head_branch, 140)}\``);
+            field('Commit', `\`${sha(r.head_sha)}\``);
+            field('Run', `#${r.run_number} · attempt ${r.run_attempt || 1}`);
+            field('Trigger', clean(r.event, 80));
+            if (r.run_started_at && r.updated_at) field('Duration', `${Math.max(0, Math.round((new Date(r.updated_at) - new Date(r.run_started_at)) / 1000))} sec`);
+            const pr = (r.pull_requests || [])[0];
+            if (pr?.number) field('PR', `<${server}/${repo}/pull/${pr.number}|#${pr.number}>`);
+            const headers = { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
+            const api = `https://api.github.com/repos/${repo}/actions/runs/${r.id}`;
+            const [jobsResponse, artifactsResponse] = await Promise.all([
+              fetch(`${api}/jobs?per_page=100`, { headers }),
+              fetch(`${api}/artifacts?per_page=100`, { headers })
+            ]);
+            if (jobsResponse.ok) {
+              const jobs = (await jobsResponse.json()).jobs || [];
+              const failed = jobs.filter(j => j.conclusion && j.conclusion !== 'success');
+              if (failed.length) {
+                out.push('', '*Failed jobs / steps*');
+                for (const job of failed) {
+                  const steps = (job.steps || []).filter(s => s.conclusion && s.conclusion !== 'success').map(s => clean(s.name, 100));
+                  out.push(`• ${clean(job.name, 100)}: ${clean(job.conclusion, 40)}${steps.length ? ` — ${steps.join(', ')}` : ''}`);
+                }
+              } else {
+                field('Jobs', `${jobs.filter(j => j.conclusion === 'success').length}/${jobs.length} passed`);
+              }
+            } else {
+              field('Job details', 'Open workflow run for job results');
+            }
+            if (artifactsResponse.ok) {
+              const artifacts = (await artifactsResponse.json()).artifacts || [];
+              field('Artifacts', artifacts.length ? artifacts.map(a => clean(a.name, 100)).join(', ') : 'No artifacts uploaded');
+            }
+            field('Artifacts / logs', `${r.html_url}/artifacts`);
+            field('Workflow run', r.html_url);
+          } else if (type === 'pull_request_review') {
+            const p = event.pull_request || {};
+            const review = event.review || {};
+            heading(review.state === 'approved' ? '✅' : review.state === 'changes_requested' ? '🛠️' : '📝', `PR review · ${event.action || 'updated'}`);
+            field('PR', `<${p.html_url}|#${p.number} · ${clean(p.title, 160)}>`);
+            field('Reviewer', clean(review.user?.login, 80));
+            field('Decision', clean(review.state, 80));
+            const body = clean(review.body, 900);
+            if (body) out.push('', '*Review summary*', body);
+            field('Review', review.html_url || p.html_url);
+          } else if (type === 'pull_request_review_comment') {
+            const p = event.pull_request || {};
+            const comment = event.comment || {};
+            heading('💬', `Inline PR comment · ${event.action || 'updated'}`);
+            field('PR', `<${p.html_url}|#${p.number} · ${clean(p.title, 160)}>`);
+            field('Reviewer', clean(comment.user?.login, 80));
+            field('File / line', `${clean(comment.path, 180)}${comment.line ? `:${comment.line}` : ''}`);
+            const body = clean(comment.body, 900);
+            if (body) out.push('', '*Comment summary*', body);
+            field('Comment', comment.html_url || p.html_url);
+          } else if (type === 'issues') {
+            const i = event.issue || {};
+            heading('📌', `Issue · ${event.action || 'updated'}`);
+            field('Issue', `<${i.html_url}|#${i.number} · ${clean(i.title, 180)}>`);
+            field('State', i.state);
+            field('Author', clean(i.user?.login, 80));
+            const body = clean(i.body, 700);
+            if (body) out.push('', '*Description / summary*', body);
+            field('Details', i.html_url);
+          } else if (type === 'issue_comment') {
+            const i = event.issue || {};
+            const c = event.comment || {};
+            heading('💬', `Discussion comment · ${event.action || 'updated'}`);
+            field('Thread', `<${i.html_url}|#${i.number} · ${clean(i.title, 160)}>`);
+            field('Comment by', clean(c.user?.login, 80));
+            const body = clean(c.body, 900);
+            if (body) out.push('', '*Comment summary*', body);
+            field('Discussion', c.html_url || i.html_url);
+          } else if (type === 'release') {
+            const r = event.release || {};
+            heading('🏷️', `Release · ${event.action || 'published'}`);
+            field('Tag', clean(r.tag_name, 100));
+            field('Name', clean(r.name, 160));
+            field('Prerelease', r.prerelease ? 'Yes' : 'No');
+            const body = clean(r.body, 700);
+            if (body) out.push('', '*Release notes*', body);
+            field('Release details', r.html_url);
+          } else {
+            heading('🔔', `GitHub event · ${type}`);
+            field('Action', event.action || type);
+            field('Reference', event.ref ? `\`${clean(event.ref, 180)}\`` : '');
+            field('Repository', `${server}/${repo}`);
+          }
 
-          if [ "${{ github.event_name }}" = "issues" ]; then
-            MESSAGE="$MESSAGE\nIssue: ${{ github.event.issue.title }}\nURL: ${{ github.event.issue.html_url }}"
-          fi
-
-          if [ "${{ github.event_name }}" = "release" ]; then
-            MESSAGE="$MESSAGE\nRelease: ${{ github.event.release.tag_name }}\nURL: ${{ github.event.release.html_url }}"
-          fi
-
-          curl -X POST -H 'Content-type: application/json' \
-          --data "{\"text\":\"$MESSAGE\"}" \
-          "${{ secrets.SLACK_WEBHOOK_URL }}"
+          out.push('', `_GitHub · ${new Date().toISOString()}_`);
+          if (!process.env.SLACK_WEBHOOK_URL) throw new Error('SLACK_WEBHOOK_URL secret is not configured');
+          const response = await fetch(process.env.SLACK_WEBHOOK_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: out.join('\n'), mrkdwn: true })
+          });
+          if (!response.ok) throw new Error(`Slack webhook failed: HTTP ${response.status} ${await response.text()}`);
+          console.log(`Sent ${type} notification for ${repo}`);
+          NODE
