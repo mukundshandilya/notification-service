@@ -1,0 +1,39 @@
+name: Validate shell and workflow line endings
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  line-endings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject carriage returns in executable shell and workflow files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          candidates = [
+              Path(raw.decode("utf-8", errors="surrogateescape"))
+              for raw in tracked if raw
+              and (raw.endswith((b".sh", b".bash"))
+                   or raw.startswith((b".github/workflows/",))
+                   and raw.endswith((b".yml", b".yaml")))
+          ]
+          offenders = []
+          for path in candidates:
+              if path.is_file() and b"\r" in path.read_bytes():
+                  offenders.append(str(path))
+          if offenders:
+              print("Carriage-return bytes found in Linux shell/workflow files:")
+              print("\n".join(f"- {path}" for path in offenders))
+              sys.exit(1)
+          print(f"Line-ending validation passed for {len(candidates)} tracked files.")
+          PY
