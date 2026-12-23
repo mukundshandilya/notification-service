@@ -1,0 +1,5 @@
+# Keep Linux-executed scripts and GitHub Actions workflow definitions LF-only on Windows and Linux checkouts.
+*.sh text eol=lf
+*.bash text eol=lf
+.github/workflows/*.yml text eol=lf
+.github/workflows/*.yaml text eol=lf
