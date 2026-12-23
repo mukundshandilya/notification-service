@@ -1,0 +1,3 @@
+# Linux shell scripts must use LF, including on Windows checkouts.
+*.sh text eol=lf
+*.bash text eol=lf
