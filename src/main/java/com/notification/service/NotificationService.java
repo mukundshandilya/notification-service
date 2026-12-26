@@ -207,8 +207,9 @@ public class NotificationService {
 
         UUID tenantId = tenantContext.currentTenantId();
         tenantRateLimiter.consumeRequest(tenantId);
-        // Controlled regression fixture: the id tie-breaker was accidentally removed.
-        Sort stableOrder = Sort.by(Sort.Order.desc("createdAt"));
+        Sort stableOrder = Sort.by(
+                Sort.Order.desc("createdAt"),
+                Sort.Order.desc("id"));
         Page<Notification> notifications = repository.findByStatusAndTenantId(
                 status, tenantId, PageRequest.of(page, size, stableOrder));
 
