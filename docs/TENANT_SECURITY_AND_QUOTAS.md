@@ -1,6 +1,6 @@
 # Tenant Security, Isolation and Usage Controls
 
-> **Evaluation-branch documentation — 26 December 2026.** This document describes the current implementation on `feat/tenant-auth-quotas`. It is not a production-readiness declaration. Issue #12 remains open; no production identity provider, email/SMS provider, AWS queue or deployment is configured.
+> **Evaluation-branch documentation — 26 December 2026.** Validation copy for the workforce orchestrator scenario. This document describes the current implementation on `feat/tenant-auth-quotas`. It is not a production-readiness declaration. Issue #12 remains open; no production identity provider, email/SMS provider, AWS queue or deployment is configured.
 
 ## Architecture and trust boundaries
 
