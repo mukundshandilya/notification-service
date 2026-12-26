@@ -59,6 +59,7 @@ public class SecurityConfiguration {
                                         "Access denied",
                                         "The authenticated identity is not authorized for this resource.")))
                 .authorizeHttpRequests(authorize -> {
+                    // Keep authentication and endpoint scopes enforced whenever security is enabled.
                     if (securityEnabled) {
                         authorize.requestMatchers(HttpMethod.POST, "/notifications")
                                 .hasAuthority("SCOPE_notifications.write");
